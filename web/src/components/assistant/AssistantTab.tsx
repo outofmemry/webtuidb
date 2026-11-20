@@ -7,6 +7,7 @@ import { confirm } from '../shell/Dialogs'
 import { chatTitle } from '../../utils/chats'
 import { Select } from '../shell/Select'
 import { msg } from '../shell/ui'
+import { Icon } from '../shell/Icon'
 
 type Block = { sql: string; readOnly: boolean }
 type Msg = { role: 'user' | 'assistant'; content: string; blocks?: Block[] }
@@ -157,7 +158,7 @@ function ChatHistory({ base, current, onOpen, onClose, onDeleted }: { base: stri
       <h2 className="m-0 px-2.5 pt-2.5 text-[14px] font-medium">Chat history</h2>
       <div className="flex items-center gap-2 p-2.5 border-b border-rule">
         <input autoFocus className="flex-1 min-w-0" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close history" title="Close (Esc)">✕</button>
+        <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close history" title="Close (Esc)"><Icon n="x" /></button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto text-[12.5px] font-mono">
         {err && <div className="p-2.5 text-del">{err}</div>}

@@ -10,6 +10,7 @@ import { Select } from '../shell/Select'
 import { ImportDialog } from '../tools/ImportDialog'
 import { Plot } from '../query/Chart'
 import { msg } from '../shell/ui'
+import { Icon } from '../shell/Icon'
 
 type Layout = { order: number[]; span: Record<number, number>; h: Record<number, number> }
 const layoutKey = (board: string) => 'webtuidb-board:' + board
@@ -168,7 +169,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
               <header draggable className="flex items-center gap-1 px-2.5 py-1.5 border-b border-rule font-medium text-[12.5px] cursor-grab active:cursor-grabbing" title="Drag to rearrange the panels"
                 onDragStart={(e) => { dragging.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)) }} onDragEnd={() => { dragging.current = null }}>
                 <span className="flex-1 min-w-0 truncate">{p.title}</span>
-                <button className="btn-ghost px-1" aria-label={`Run ${p.title} alone`} title="Run only this panel" onClick={() => runPanel(p.title)}>↻</button>
+                <button className="btn-ghost px-1" aria-label={`Run ${p.title} alone`} title="Run only this panel" onClick={() => runPanel(p.title)}><Icon n="refresh" /></button>
                 <button className="btn-ghost px-1" aria-label={`Move ${p.title} earlier`} disabled={at === 0} onClick={() => move(i, at - 1)}>◀</button>
                 <button className="btn-ghost px-1" aria-label={`Move ${p.title} later`} disabled={at === order.length - 1} onClick={() => move(i, at + 1)}>▶</button>
                 <button className="btn-ghost px-1" aria-label={`Make ${p.title} narrower`} disabled={span <= 1} onClick={() => setLayout({ ...layout, span: { ...layout.span, [i]: span - 1 } })}>−</button>
@@ -217,7 +218,7 @@ function BoardForm({ mode, board, onSave, onClose }: { mode: 'new' | 'panel'; bo
     <Dialog title={mode === 'new' ? 'New board' : `Add a panel to ${board!.name}`} onClose={onClose}>
       <div className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-2 items-center text-[12.5px] [&_label]:text-ink-2" onKeyDown={(e) => enterSubmits(e, () => ok && go())}>
         {mode === 'new' && <><label>Board name</label><input aria-label="Board name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-          <label>Refresh (seconds)</label><input type="number" min={0} value={secs} onChange={(e) => setSecs(e.target.value)} /></>}
+          <label>Refresh (seconds)</label><input aria-label="Refresh (seconds)" type="number" min={0} value={secs} onChange={(e) => setSecs(e.target.value)} /></>}
         <label>Panel title</label><input aria-label="Panel title" autoFocus={mode === 'panel'} value={p.Title} onChange={(e) => set('Title', e.target.value)} />
         <label>Kind</label><Select aria-label="Kind" value={p.Kind} onChange={(v) => set('Kind', v)} options={KINDS} />
         {hasQuery && <><label>{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="font-mono min-h-[5em] bg-canvas" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}

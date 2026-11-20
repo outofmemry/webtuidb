@@ -5,6 +5,7 @@ import { api, qs, type MenuItem } from '../../utils/api'
 import { copyText } from '../../utils/copy'
 import { TabMenu } from './TabMenu'
 import { msg } from './ui'
+import { Icon } from './Icon'
 
 const KW = /\b(select|from|where|insert|into|values|update|set|delete|create|alter|drop|table|index|join|left|right|inner|outer|on|group|order|by|limit|offset|having|and|or|not|null|as|in|is|like|begin|commit|rollback|truncate)\b|('(?:[^']|'')*')|(--[^\n]*)|(\b\d+(?:\.\d+)?\b)/gi
 function highlight(sql: string): ReactNode[] {
@@ -69,7 +70,7 @@ export function ConsolePane({ conn, items, notify, onClose }: { conn: string; it
         <button className={`btn-ghost ${errs ? 'btn-on' : ''}`} aria-pressed={errs} onClick={() => setErrs(!errs)}>Errors only</button>
         <span className="flex-1" />
         <button className="btn-ghost" onClick={clear}>Clear</button>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close">✕</button></div>
+        <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <div ref={end} className="overflow-auto flex-1 px-3 py-1.5 text-[12px]">
         {lines.map((l, i) => <div key={i} ref={i === at ? rowRef : undefined} {...(i === at && sel >= 0 ? { 'data-sel': '' } : {})} className={`group/l flex items-start gap-2 whitespace-pre-wrap wrap-anywhere py-px hover:bg-panel ${i === at && sel >= 0 ? 'bg-panel shadow-[inset_2px_0_0_var(--accent)]' : ''}`} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, text: l.text }) }}>
           <span className="flex-1 min-w-0"><span className="text-ink-3 select-none">{new Date(l.time).toLocaleTimeString()} </span>{mark(l.text)}</span>

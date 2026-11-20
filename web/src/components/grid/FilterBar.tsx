@@ -3,6 +3,7 @@ import { Select } from '../shell/Select'
 import { forThisTab } from '../../utils/links'
 import { api, recentKey, type Filter, type FilterSet, type ObjRef } from '../../utils/api'
 import { copyText } from '../../utils/copy'
+import { Icon } from '../shell/Icon'
 
 const ANY = ''
 const RAW = '\x00raw'
@@ -59,7 +60,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
     }}>
       {draft.Filters.map((f, i) => (
         <div className="flex items-center gap-1.5 max-[760px]:flex-wrap" key={i} onFocusCapture={() => { row.current = i }}>
-          <input type="checkbox" checked={f.Enabled} onChange={(e) => set(i, { Enabled: e.target.checked })} title="enabled" />
+          <input type="checkbox" checked={f.Enabled} onChange={(e) => set(i, { Enabled: e.target.checked })} title="Enable or disable this filter" aria-label={`Filter ${i + 1} enabled`} />
           <Select className="bg-canvas" aria-label="Column" value={f.Column} onChange={(v) => set(i, { Column: v })} options={[{ value: ANY, label: 'Any column' }, { value: RAW, label: 'Raw condition' }, ...columns]} />
           {f.Column !== RAW && (
             <Select className="bg-canvas" aria-label="Operator" value={f.Op} onChange={(v) => set(i, { Op: v })} options={operators} />
@@ -67,7 +68,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
           {!noValue(f.Op) || f.Column === RAW ? (
             <input className="fb-value flex-1 min-w-0" aria-label="Filter value" value={f.Value} placeholder={f.Column === RAW ? 'e.g. age > 30 AND active' : 'value'} onChange={(e) => set(i, { Value: e.target.value, Enabled: true })} />
           ) : <span className="flex-1 min-w-0" />}
-          <button className="btn-ghost btn-icon text-ink-3 hover:text-del" aria-label="Remove this filter" title="Remove this filter" onClick={() => setDraft({ ...draft, Filters: draft.Filters.filter((_, j) => j !== i) })}>✕</button>
+          <button className="btn-ghost btn-icon text-ink-3 hover:text-del" aria-label="Remove this filter" title="Remove this filter" onClick={() => setDraft({ ...draft, Filters: draft.Filters.filter((_, j) => j !== i) })}><Icon n="x" /></button>
         </div>
       ))}
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -82,7 +83,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
       </div>
       {sql && <div className="flex items-start gap-2 border border-rule-2 bg-canvas p-2 rounded-[2px] motion-safe:animate-rise" role="status" aria-label="Generated WHERE clause">
         <pre className={`flex-1 min-w-0 m-0 whitespace-pre-wrap wrap-anywhere text-[12px] ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? 'WHERE ' + sql.text : 'No active filters: no WHERE clause.'}</pre>
-        {!sql.err && sql.text && <button onClick={() => copyText(sql.text)}>Copy</button>}<button className="btn-ghost" onClick={() => setSql(null)} aria-label="Close">✕</button></div>}
+        {!sql.err && sql.text && <button onClick={() => copyText(sql.text)}>Copy</button>}<button className="btn-ghost" onClick={() => setSql(null)} aria-label="Close"><Icon n="x" /></button></div>}
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { api, type FilterSet, type ObjRef, type Plan } from '../../utils/api'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
+import { Icon } from '../shell/Icon'
 
 type SetRow = { col: string; val: string; isNull: boolean }
 
@@ -30,7 +31,7 @@ export function BulkUpdateDialog({ sid, obj, filters, columns, onPlan, onClose }
           <span className="text-ink-2">=</span>
           <input className="flex-1 min-w-0" aria-label={`Value ${i + 1}`} disabled={r.isNull} value={r.isNull ? '' : r.val} onChange={(e) => set(i, { val: e.target.value })} />
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={r.isNull} onChange={(e) => set(i, { isNull: e.target.checked })} />NULL</label>
-          {rows.length > 1 && <button className="btn-ghost" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove column ${i + 1}`}>✕</button>}
+          {rows.length > 1 && <button className="btn-ghost" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove column ${i + 1}`}><Icon n="x" /></button>}
         </div>
       ))}
       <button onClick={() => setRows([...rows, { col: columns.find((c) => !rows.some((r) => r.col === c)) ?? columns[0], val: '', isNull: false }])}>Add column</button>

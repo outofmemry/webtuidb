@@ -1,5 +1,6 @@
 import { FIND_OPS, type FindOp, type FindOpts } from '../../utils/gridfind'
 import { Select } from '../shell/Select'
+import { Icon } from '../shell/Icon'
 
 export type FindState = FindOpts & { replace: string }
 export const newFind = (text = ''): FindState => ({ text, col: '', op: 'Contains', matchCase: false, replace: '' })
@@ -22,7 +23,7 @@ export function FindBar({ value, columns, editable, onChange, onStep, onReplace,
         <label className="flex items-center gap-1.5 text-ink-2"><input type="checkbox" checked={value.matchCase} onChange={(e) => set({ matchCase: e.target.checked })} />Match case</label>
         <button onClick={() => onStep(-1)} aria-label="Previous match">Prev</button>
         <button onClick={() => onStep(1)} aria-label="Next match">Next</button>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close find">✕</button>
+        <button className="btn-ghost" onClick={onClose} aria-label="Close find"><Icon n="x" /></button>
       </div>
       {editable && value.op !== 'Not contains' && (
         <div className="flex items-center gap-1.5 flex-wrap">

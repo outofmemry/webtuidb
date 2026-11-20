@@ -1,5 +1,6 @@
 import { useImperativeHandle, useState, type CSSProperties, type Ref } from 'react'
 import { Layer, MENU, at as place } from './Layer'
+import { Icon } from './Icon'
 
 // Select is the app's own drop-down: a caret button that opens the same popover menu the connection
 // switcher uses, so nothing in the UI falls back to the browser's native widget. The menu is fixed to
@@ -53,7 +54,7 @@ export function Select({ value, options, onChange, className = '', id, title, di
   return (
     <>
       <button ref={setBtn} id={id} type="button" className={`inline-flex items-center gap-1.5 px-2 ${className}`} onClick={() => (at ? setAt(null) : open())} aria-haspopup="menu" aria-expanded={!!at} disabled={disabled} aria-label={a['aria-label']} title={title}>
-        <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? value}</span><span className="text-[10px] opacity-70" aria-hidden>▾</span>
+        <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? value}</span><Icon n="caret" size={12} className="opacity-70" />
       </button>
       {at && (
         <Layer onClose={() => setAt(null)}>

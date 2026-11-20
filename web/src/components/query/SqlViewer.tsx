@@ -10,6 +10,7 @@ import { api, type Meta } from '../../utils/api'
 import { openRecentFile, openSqlFile } from '../../utils/files'
 import { useKeymap } from '../../hooks/useKeymap'
 import { RecentDialog } from '../shell/RecentDialog'
+import { Icon } from '../shell/Icon'
 
 type File = { name: string; text: string }
 let files: File[] = [] // kept for the page's life, so Open file on the list and then coming back here keeps the tabs
@@ -36,7 +37,7 @@ export function SqlViewer() {
       <div className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
         {files.map((x, i) => (
           <div key={x.name + i} className={`group flex items-center gap-2 pl-3.5 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === current ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => { current = i; bump((n) => n + 1) }}>
-            {x.name}<button className="btn-ghost" aria-label={`Close ${x.name}`} onClick={(e) => { e.stopPropagation(); close(i) }}>✕</button>
+            {x.name}<button className="btn-ghost" aria-label={`Close ${x.name}`} onClick={(e) => { e.stopPropagation(); close(i) }}><Icon n="x" /></button>
           </div>
         ))}
       </div>

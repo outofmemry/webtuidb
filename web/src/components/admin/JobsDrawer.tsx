@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, download, saveBlob, type JobRow, type MenuItem } from '../../utils/api'
 import { desktopNotify } from '../../utils/theme'
 import { whyNot } from '../../utils/menus'
+import { Icon } from '../shell/Icon'
 
 // which entries show for a job; unknown actions are hidden rather than guessed at
 export const jobShows = (action: string, j: { done: boolean; file?: string; err?: string }) => (action === 'cancel' ? !j.done : action === 'download' ? j.done && !!j.file && !j.err : action === 'close' ? j.done : false)
@@ -44,7 +45,7 @@ export function JobsDrawer({ sid, jobs, items, notify, onClose, refetch }: { sid
     <div className="w-[340px] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full" role="region" aria-label="Jobs" data-ctx="jobs">
       <div className="toolbar"><strong className="flex-1 min-w-0 font-medium">Jobs</strong>
         <button className="btn-ghost" disabled={!jobs.some((j) => j.done)} onClick={() => Promise.all(jobs.filter((j) => j.done).map((j) => api('DELETE', `/sessions/${sid}/jobs/${j.id}`).catch(() => {}))).then(refetch)}>Dismiss finished</button>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close">✕</button></div>
+        <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <div className="overflow-auto flex-1">
         {error && <div className="p-3 text-[12.5px] text-del font-sans" role="alert">Could not load jobs: {msg(error)}</div>}
         {!jobs.length && !error && <div className="p-3 text-[12.5px] text-ink-2 font-sans">Imports, exports, backups, restores and searches show up here while they run.</div>}
