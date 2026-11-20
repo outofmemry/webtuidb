@@ -12,6 +12,7 @@ import { buildKeyTree, flattenKeys, isFuzzy, matchName } from '../../utils/match
 import { copyText } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { createTemplate } from '../../utils/templates'
+import { Icon } from '../shell/Icon'
 
 const TITLE = 'flex items-baseline gap-1.5 px-3 pt-3.5 pb-1 text-[11.5px] text-ink-2 select-none'
 const MI = 'menu-item'
@@ -57,6 +58,15 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const last = useRef<DbObject | null>(null) // the item last clicked: truncate / delete_item act on it
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [folders, setFolders] = useState<Set<string>>(new Set()) // open Redis key folders
+  // sections (Pinned, Recent, each group, each kind) fold like a dropdown; the folded ones are remembered per connection, and a filter opens them all
+  const foldKey = 'webtuidb.folded.' + info.name
+  const [folded, setFolded] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(foldKey) ?? '[]')) } catch { return new Set() } })
+  const fold = (id: string) => setFolded((c) => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); try { localStorage.setItem(foldKey, JSON.stringify([...n])) } catch { /* private mode: not remembered */ } return n })
+  const isOpen = (id: string) => !!filter || !folded.has(id)
+  const head = (id: string, title: string, count?: number) => (
+    <button className={`${TITLE} w-full text-left border-transparent! hover:text-ink hover:bg-transparent!`} aria-expanded={isOpen(id)} onClick={() => fold(id)}>
+      <Icon n="caret" size={12} className={`self-center ${isOpen(id) ? '' : '-rotate-90'}`} />{title}{count !== undefined && <span className="text-ink-3 text-[11px]">{count}</span>}
+    </button>)
   const [newTable, setNewTable] = useState<string | null>(null) // the New table designer, by name
   const newDirty = useRef(false) // its draft differs from the one-column start: closing asks first
   const [createPlan, setCreatePlan] = useState<Plan | null>(null) // its CREATE preview: Cancel goes back to the designer
@@ -162,7 +172,8 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'open_new_tab': return fireOpen(o, { newTab: true })
       case 'new_table': return askNewTable()
       case 'show_structure': return fireOpen(o, { view: 'structure' })
-      case 'edit_definition': case 'show_ddl': return ddl(o)
+      case 'show_ddl': if (['table', 'view', 'matview'].includes(o.Kind)) return fireOpen(o, { view: 'ddl' }); return ddl(o) // tables and views show it in their own DDL view; the rest have no tab, so it opens in an editor
+      case 'edit_definition': return ddl(o)
       case 'triggers': fireOpen(o, {}); return void setTimeout(() => window.dispatchEvent(new CustomEvent('webtuidb:action', { detail: { action: 'triggers' }, cancelable: true })), 400)
       case 'copy_name': return copyName(o)
       case 'script_create': return script(o, 'create')
@@ -241,12 +252,12 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
-      {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}>{expanded.has(keyOf(o)) ? '▾' : '▸'}</button>}
+      {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
       {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: colors[keyOf(o)] }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(keyOf(o)) ? <span className="text-accent">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
-      {o.Detail && <span className="font-mono text-[11px] leading-[normal] text-ink-3 max-w-[7em] truncate text-right group-hover:hidden group-focus-within:hidden" title={o.Detail}>{o.Detail}</span>}
-      <span className="hidden group-hover:flex group-focus-within:flex">
-        <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}>{isPinned(o) ? '★' : '☆'}</button>
-        <button className="btn-ghost btn-icon" title="Actions" aria-label={`Actions for ${o.Name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left, y: r.bottom }) }}>⋯</button>
+      {o.Detail && <span className="font-mono text-[11px] leading-[normal] text-ink-3 max-w-[7em] truncate text-right group-hover:hidden group-has-[:focus-visible]:hidden" title={o.Detail}>{o.Detail}</span>}
+      <span className="hidden group-hover:flex group-has-[:focus-visible]:flex">
+        <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}><Icon n="star" className={isPinned(o) ? 'fill-current' : ''} /></button>
+        <button className="btn-ghost btn-icon" title="Actions" aria-label={`Actions for ${o.Name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left, y: r.bottom }) }}><Icon n="more" /></button>
       </span>
     </div>
     {withCols(o) && expanded.has(keyOf(o)) && <ColumnList sid={sid} obj={o} sort={!!sb.SortColumns} />}
@@ -262,10 +273,10 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         <div className="flex items-center gap-1">
           <div className="relative flex-1 min-w-0">
             <input ref={filterBox} className="w-full bg-panel border-transparent hover:border-rule-2 pr-6" placeholder="Filter objects" aria-label="Filter objects" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setFilter('') } }} />
-            {filter && <button className="btn-ghost btn-icon absolute right-0.5 top-1/2 -translate-y-1/2 h-5 w-5 text-[11px] text-ink-3" aria-label="Clear the filter" title="Clear" onClick={() => { setFilter(''); filterBox.current?.focus() }}>✕</button>}
+            {filter && <button className="btn-ghost btn-icon absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6 text-[13px] text-ink-3" aria-label="Clear the filter" title="Clear" onClick={() => { setFilter(''); filterBox.current?.focus() }}><Icon n="x" /></button>}
           </div>
-          <button className="btn-ghost btn-icon" title="Create a database, schema or table" aria-label="Create" aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCreateAt({ x: r.left, y: r.bottom + 2 }); setCreate('menu') }}>+</button>
-          <button className={`btn-ghost btn-icon ${objects.isFetching ? 'motion-safe:animate-[spin_1s_linear_infinite]' : ''}`} title="Refresh the list" aria-label="Refresh the list" onClick={() => { objects.refetch(); short.refetch() }}>↻</button>
+          <button className="btn-ghost btn-icon" title="Create a database, schema or table" aria-label="Create" aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCreateAt({ x: r.left, y: r.bottom + 2 }); setCreate('menu') }}><Icon n="plus" /></button>
+          <button className={`btn-ghost btn-icon ${objects.isFetching ? 'motion-safe:animate-[spin_1s_linear_infinite]' : ''}`} title="Refresh the list" aria-label="Refresh the list" onClick={() => { objects.refetch(); short.refetch() }}><Icon n="refresh" /></button>
         </div>
         {info.caps.Schemas && (
           <Select className="w-full bg-panel border-transparent" aria-label="Schema" value={schema} onChange={setSchema} options={(schemas.data?.schemas ?? [schema]).filter((n) => sb.LoadSystemSchemas || n === schema || !SYSTEM_SCHEMA.test(n))} />
@@ -279,11 +290,11 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         {marked.size > 0 && <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 text-[12px] text-ink-2 border-b border-rule bg-panel shadow-[inset_3px_0_0_var(--accent)]" role="toolbar" aria-label="Marked items"><span className="flex-1 text-ink"><b className="font-semibold">{marked.size}</b> marked</span>
           <button className="btn-ghost" onClick={() => setMany(marks.filter((o) => o.Kind === 'table'))}>Export…</button><button className="btn-ghost" onClick={() => setAddTo(marks)}>Group…</button>
           {!info.readOnly && <><button className="btn-ghost btn-danger" onClick={() => bulk('truncate')}>Truncate…</button><button className="btn-ghost btn-danger" onClick={() => bulk('drop')}>Drop…</button></>}<button className="btn-ghost" onClick={() => setMarked(new Map())}>Clear</button></div>}
-        {!filter && pinned.length > 0 && <><div className={TITLE}>Pinned</div>{pinned.map((o) => item(o, true))}</>}
-        {!filter && sb.ShowRecent !== false && recent.length > 0 && <><div className={TITLE}>Recent</div>{recent.map((o) => item(o, true))}</>}
+        {!filter && pinned.length > 0 && <>{head('pinned', 'Pinned', pinned.length)}{isOpen('pinned') && pinned.map((o) => item(o, true))}</>}
+        {!filter && sb.ShowRecent !== false && recent.length > 0 && <>{head('recent', 'Recent', recent.length)}{isOpen('recent') && recent.map((o) => item(o, true))}</>}
         {groups.map((g) => {
           const its = found(g.items.map(lookup).filter((o): o is DbObject => !!o))
-          return its.length ? <div key={g.name}><div className={TITLE}>{g.name}<span className="text-ink-3 text-[11px]">{its.length}</span></div>{its.map((o) => item(o))}</div> : null
+          return its.length ? <div key={g.name}>{head('group:' + g.name, g.name, its.length)}{isOpen('group:' + g.name) && its.map((o) => item(o))}</div> : null
         })}
         {info.caps.Editor === 'redis' && !filter && (() => {
           const rows = flattenKeys(buildKeyTree(all), folders)
@@ -297,7 +308,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         })()}
         {(info.caps.Editor !== 'redis' || filter) && KINDS.filter(([k]) => !hide(k)).map(([k, label]) => {
           const list = found(all.filter((o) => o.Kind === k))
-          return list.length ? <div key={k}><div className={TITLE}>{k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label}<span className="text-ink-3 text-[11px]">{list.length}</span></div>{list.map((o) => item(o))}</div> : null
+          return list.length ? <div key={k}>{head('kind:' + k, k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label, list.length)}{isOpen('kind:' + k) && list.map((o) => item(o))}</div> : null
         })}
       </div>
       {tool?.kind === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setTool(null)} source={{ mode: 'table', ref: tool.obj, filters: { Filters: [], Or: false }, sort: [], columns: [], limit: 0, offset: 0 }} />}
