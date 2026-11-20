@@ -84,7 +84,11 @@ export function prettyJson(v: string, indent = 2): string {
   if (t.length < 2 || (t[0] !== '{' && t[0] !== '[')) return v
   try { return JSON.stringify(JSON.parse(t), null, indent) } catch { return v }
 }
+import { colour, isJsonDoc } from './JsonView'
 const prettyCell = (v: string) => { const one = prettyJson(v, 1).replace(/\n\s*/g, ' '); return one.length <= 20 ? one : v }
+
+// cellText: a JSON value in a cell is coloured like the Tree view; anything else is plain text
+const cellText = (s: string) => (isJsonDoc(s) ? <span dangerouslySetInnerHTML={{ __html: colour(s, null) }} /> : s)
 
 export const show = (v: Val | undefined, server: string | null): string | null => {
   if (v === undefined) return server
@@ -242,7 +246,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
                     onContextMenu={(e) => { if (!onCellMenu) return; e.preventDefault(); if (!inRange(v.index, i)) { setAnchor(null); onSelect?.(row.key); setCol(i) } onCellMenu(e.clientX, e.clientY) }}
                     onDoubleClick={(e) => { e.stopPropagation(); open(row, i) }}>
-                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? (pretty ? prettyCell(val!) : val)}
+                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? cellText(pretty ? prettyCell(val!) : val!)}
                   </div>
                 )
               })}

@@ -1,3 +1,4 @@
+import { JsonView } from '../grid/JsonView'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import CodeMirror from '@uiw/react-codemirror'
@@ -668,9 +669,9 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   // RESULTS: the body under the result tabs (rows, JSON, message, error). The editable results grid mounts here in place of the read-only Grid.
-  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] max-w-[100ch] text-del">{cur.error}</pre>
+  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto"><pre className="m-0 px-4 py-3 text-[12px] max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
         : cur.hasRows ? (
-          json && cur.docs ? <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] max-w-[100ch]">{cur.docs.map(pretty).join('\n')}</pre> : <>
+          json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={names} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
             {chart ? <ChartView notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
@@ -721,8 +722,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       {showRes && <>
       <div role="tablist" aria-label="Results" className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
         {results.map((r, i) => (
-          <div key={i} role="tab" aria-selected={i === active} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span> {r.label ? r.label.slice(0, 28) : r.stmt.replace(/\s+/g, ' ').slice(0, 28)}
+          <div key={i} role="tab" aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
+            <span className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? r.stmt.replace(/\s+/g, ' ')}</span>
           </div>
         ))}
         {results.length > 0 && <span className="flex-1 min-w-[6px]" />}
@@ -788,7 +789,6 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   )
 }
 
-const pretty = (d: string) => { try { return JSON.stringify(JSON.parse(d), null, 2) } catch { return d } }
 
 // The Message view: the command tag or row count, the server notices (PostgreSQL RAISE NOTICE) and the time; it can be saved as text.
 function MessageView({ sid, item, notify }: { sid: string; item: ExecItem; notify: (m: string) => void }) {

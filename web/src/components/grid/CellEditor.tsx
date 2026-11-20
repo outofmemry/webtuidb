@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Val, saveBlob } from '../../utils/api'
 import { Dialog, ask } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { Tree } from './Tree'
+import { colour } from './JsonView'
 import { base64Of, openInWindow, sniff } from '../../utils/binary'
 import { draw, geomOf, wkt } from '../../utils/wkb'
 
@@ -31,6 +32,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const orig = value === null ? new Uint8Array() : origBin ? bytesOf(value!.slice(2))! : new TextEncoder().encode(value)
   const start = value === null ? '' : origBin ? '' : pretty(value)
   const [text, setText] = useState(start)
+  const [jsonLike] = useState(() => /^\s*[{[]/.test(start)) // decided on open, so the colours stay while a bracket is half typed
+  const layer = useRef<HTMLDivElement>(null)
   const media = useMemo(() => (origBin && imagePreview ? sniff(orig) : null), [value, imagePreview]) // eslint-disable-line react-hooks/exhaustive-deps
   const geo = useMemo(() => (decodeSpatial ? geomOf(value) : null), [value, decodeSpatial])
   const drawing = useMemo(() => (geo ? draw(geo.geom) : null), [geo])
@@ -46,6 +49,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const [enc, setEnc] = useState('utf-8')
   const [hex, setHex] = useState(hexOf(orig))
   const hexBytes = bytesOf(hex)
+  const badHex = mode === 'hex' && !hexBytes
   const hexDirty = hex !== hexOf(orig) || forceBin
   const decoded = (b: Uint8Array) => { try { return new TextDecoder(enc).decode(b) } catch { return '' } }
   const minify = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
@@ -59,6 +63,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   }
   const preview = enc !== 'utf-8' || origBin // a decoded view of bytes: read-only
   const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(origBin ? orig : new TextEncoder().encode(text)) : text
+  const coloured = mode === 'text' && jsonLike && enc === 'utf-8' && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
   const toHex = (b: Uint8Array) => hexOf(b)
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
@@ -80,13 +85,13 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
       {value === null && <p className="text-ink-2" style={{ margin: '0 0 6px' }}>This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <div role="group" aria-label="View" className="flex gap-1">
-          <button className={mode === 'text' ? 'btn-on' : ''} onClick={() => setMode('text')}>{isJson ? 'Raw' : 'Text'}</button>
-          {isJson && <button className={mode === 'tree' ? 'btn-on' : ''} onClick={() => setMode('tree')}>Tree</button>}
-          <button className={mode === 'hex' ? 'btn-on' : ''} onClick={() => setMode('hex')}>Hex</button>
-          {bin && <button className={mode === 'base64' ? 'btn-on' : ''} onClick={() => setMode('base64')}>Base64</button>}
-          {media?.kind === 'image' && <button className={mode === 'image' ? 'btn-on' : ''} onClick={() => setMode('image')}>Image</button>}
-          {geo && <button className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => setMode('wkt')}>WKT</button>}
-          {drawing && <button className={mode === 'map' ? 'btn-on' : ''} onClick={() => setMode('map')}>Map</button>}
+          <button aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => setMode('text')}>{isJson ? 'Raw' : 'Text'}</button>
+          {isJson && <button aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => setMode('tree')}>Tree</button>}
+          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => setMode('hex')}>Hex</button>
+          {bin && <button aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => setMode('base64')}>Base64</button>}
+          {media?.kind === 'image' && <button aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => setMode('image')}>Image</button>}
+          {geo && <button aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => setMode('wkt')}>WKT</button>}
+          {drawing && <button aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => setMode('map')}>Map</button>}
         </div>
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
         {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
@@ -104,26 +109,34 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
                 {drawing.lines.map((d, i) => <path key={'l' + i} d={d} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
                 {drawing.points.map(([x, y], i) => <circle key={'c' + i} cx={x} cy={y} r={drawing.r} fill="var(--accent)" />)}
               </svg></div>
-            : <textarea className="font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-[12.5px] leading-[1.45] px-3 py-2.5 bg-canvas" value={shown} readOnly={readOnlyView} autoFocus spellCheck={false}
+            : <div className="relative bg-canvas">
+              {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-[12.5px] leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
+              <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-[12.5px] leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly) { e.preventDefault(); save() }
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
                 // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
                 else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
-              }} />}
-      {mode === 'hex' && !hexBytes && <div className="text-del">Hex needs pairs of 0-9 a-f.</div>}
-      <div className="flex justify-end gap-2 mt-[18px] flex-wrap">
-        <button onClick={saveFile}>Save to file…</button>
-        <button className="mr-auto" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
-        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-[2px] px-[11px] py-1 leading-5 cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
-        {!readOnly && <>
-          <span className="flex-1 min-w-0 text-left text-ink-2">{mode === 'hex' ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>
-          <button onClick={() => onDone({ $: 'null' })}>Set NULL</button>
-          <button onClick={() => onDone({ $: 'default' })}>Set DEFAULT</button>
-          <button onClick={() => onDone({ $: 'empty' })}>Set empty</button>
-        </>}
-        <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
-        {!readOnly && <button className="btn-primary" onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
+              }} />
+            </div>}
+      {badHex && <div role="alert" className="text-del">Hex needs pairs of 0-9 a-f.</div>}
+      <div className="mt-[18px] flex flex-col gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={saveFile}>Save to file…</button>
+          <button onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
+        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-[2px] px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
+          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {!readOnly && <>
+            <button onClick={() => onDone({ $: 'null' })}>Set NULL</button>
+            <button onClick={() => onDone({ $: 'default' })}>Set DEFAULT</button>
+            <button onClick={() => onDone({ $: 'empty' })}>Set empty</button>
+          </>}
+          <span className="flex-1" />
+          <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
+          {!readOnly && <button className="btn-primary" disabled={badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
+        </div>
       </div>
     </Dialog>
   )

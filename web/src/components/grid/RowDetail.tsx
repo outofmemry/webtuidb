@@ -1,6 +1,8 @@
+import { colour, isJsonDoc } from './JsonView'
 import { useEffect, useRef, useState } from 'react'
 import type { ResultCol, Val } from '../../utils/api'
 import { prettyJson, show } from './Grid'
+import { Icon } from '../shell/Icon'
 
 type Props = {
   columns: ResultCol[]
@@ -33,7 +35,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
     <div className="w-[340px] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
-      <div className="toolbar bg-canvas"><strong className="flex-1 min-w-0 font-medium">Row details</strong><button className="btn-ghost" onClick={onClose} aria-label="Close">✕</button></div>
+      <div className="toolbar bg-canvas"><strong className="flex-1 min-w-0 font-medium">Row details</strong><button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <input className="mx-2.5 mt-2 mb-1 bg-panel border-transparent" aria-label="Search for field" placeholder="Search for field…" value={fieldQ} onChange={(e) => onFieldQ(e.target.value)} />
       {rows > 1 && editable && <div className="mx-2.5 mb-1 text-[12px] text-ink-2" role="status">{rows} rows selected: an edit changes this field in all of them.</div>}
       <div className="overflow-auto flex-1">
@@ -61,7 +63,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                   </div>
                 </div>
               ) : (
-                <div className={`font-mono text-[12px] whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : pretty ? prettyJson(val) : val}</div>
+                <div className={`font-mono text-[12px] whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
               )}
             </div>
           )

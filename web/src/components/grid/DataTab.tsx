@@ -28,6 +28,8 @@ import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { ItemMenu } from './ItemMenu'
+import { Icon } from '../shell/Icon'
+import { JsonView } from './JsonView'
 
 type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
@@ -120,7 +122,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const pxWidths = useMemo(() => Object.fromEntries(Object.entries(widths).map(([k, v]) => [k, v * CELL_PX])), [widths])
   const onResize = (col: string, px: number | null) => { resized.current = true; setWidths((w) => { const n = { ...w }; if (px === null) delete n[col]; else n[col] = Math.max(4, Math.min(120, Math.round(px / CELL_PX))); return n }) }
 
-  const colNames = useMemo(() => (cols.data ?? []).map((c) => c.Name), [cols.data])
+  const [extra, setExtra] = useState<string[]>([]) // fields rows carry but the schema lacks (schema-less stores), so menus, filters and exports see them too
+  const schemaNames = useMemo(() => (cols.data ?? []).map((c) => c.Name), [cols.data])
+  const colNames = useMemo(() => [...schemaNames, ...extra], [schemaNames, extra])
   const colTips = useMemo(() => Object.fromEntries((cols.data ?? []).map((c) => [c.Name, columnTip(c)])), [cols.data]) // header tooltips: type, nullable, default, key
   const visible = useMemo(() => colNames.filter((n) => !hidden.includes(n)), [colNames, hidden])
   const hasActive = filters.Filters.some((f) => f.Enabled)
@@ -131,6 +135,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
+  useEffect(() => {
+    const seen = rowsQ.data?.columns.map((c) => c.name).filter((n) => !schemaNames.includes(n) && !extra.includes(n)) ?? []
+    if (seen.length && cols.isSuccess) setExtra((e) => [...e, ...seen])
+  }, [rowsQ.data, schemaNames, extra, cols.isSuccess])
   // [general] estimate_count_over: above that many rows (by the table's estimate) a filtered count is estimated too, shown with ≈
   const over = Number(cfg(meta, 'general', 'estimateCountOver', 0)) || 0
   const probe = over > 0 && hasActive && !exact
@@ -504,7 +512,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <Select className="bg-raised border-transparent" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         <button onClick={() => { setExpFilters(null); setDlg('export') }} title="Export this table">Export</button>
-        <button className="btn-icon text-[15px] leading-none" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}>⋯</button>
+        <button className="btn-icon text-[15px] leading-none" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
         <span className="flex-1 min-w-0" />
         {view === 'data' && res?.editable && !stale && <>
           <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>
@@ -550,7 +558,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
           onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
-      {view === 'json' && <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] max-w-[100ch]">{(res?.docs ?? []).map((d) => { try { return JSON.stringify(JSON.parse(d), null, 2) } catch { return d } }).join('\n')}</pre>}
+      {view === 'json' && <JsonView docs={res?.docs ?? []} />}
       {view === 'tree' && <Tree docs={res?.docs ?? []} />}
       {view === 'ddl' && <Ddl sid={sid} refQ={refQ} />}
       {view === 'structure' && obj.Kind === 'table' && info.caps.Editor === 'sql' && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? []} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} />}
@@ -585,13 +593,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'data' && (
         <div className="toolbar bg-canvas border-b-0! border-t border-rule text-[12px] text-ink-2">
           <button disabled={offset === 0} onClick={() => change<number>(setOffset)(Math.max(0, offset - page))} aria-label="Previous page" title="Previous page">‹ Prev</button>
-          <span className="tabular-nums"><span className="text-ink">{from.toLocaleString()}–{to.toLocaleString()}</span>{total ? <> of <span className="text-ink" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
+          <span className="tabular-nums">{res && !res.cells.length ? <span className="text-ink">No rows</span> : <span className="text-ink">{from.toLocaleString()}–{to.toLocaleString()}</span>}{total && !(res && !res.cells.length) ? <> of <span className="text-ink" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
           <button disabled={!res || res.cells.length < page} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page">Next ›</button>
           {total && !total.exact && <button className="btn-ghost" onClick={() => setExact(true)} title="Run a COUNT(*) instead of the estimate">Count exactly</button>}
           {total && page > 0 && total.n > page && <span className="text-ink-3">page {Math.floor(offset / page) + 1}{total.exact ? ` of ${Math.max(1, Math.ceil(total.n / page)).toLocaleString()}` : ''}</span>}
           {limit > page && <span className="text-ink-3" title="Set by [general] row_limit in the config">capped at {page.toLocaleString()} per page by row_limit</span>}
           <span className="flex-1 min-w-0" />
-          {res?.editable && !stale && marks.length === 0 && !!res.cells.length && <span className="text-ink-3 max-[900px]:hidden" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
+          {res?.editable && !stale && marks.length === 0 && !!res.cells.length && <span className="text-ink-3 mr-3 max-[900px]:hidden" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
           {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
           {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
           <label className="flex items-center gap-1.5 text-ink-2">Rows per page <input className="w-[72px] text-right" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
