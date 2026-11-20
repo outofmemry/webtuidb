@@ -10,12 +10,14 @@ import { addViewerFile } from '../components/query/SqlViewer'
 import { openRecentFile, openSqlFile } from '../utils/files'
 import { useKeymap } from '../hooks/useKeymap'
 import { Select } from '../components/shell/Select'
+import { Favicon, Mark } from '../components/shell/Mark'
 import { LABELS, Logo } from '../components/shell/Logo'
 import { lastWorkspaces, markReopened, openSessions, remember, reopenDue } from '../utils/workspaces'
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
 import { Help } from './Workspace'
+import { Icon } from '../components/shell/Icon'
 
 // shortcut: the same four presets as config.PasswordCmdPresets, used until GET /api/meta carries passwordCmdPresets
 const PRESETS = [
@@ -39,6 +41,8 @@ export function colorHex(v: string): string | null {
   document.body.appendChild(el); const m = getComputedStyle(el).color.match(/\d+/g); el.remove()
   return m && m.length >= 3 ? '#' + m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('') : null
 }
+// COLORS: the colours the connection picker offers (the terminal UI's own palette); anything else typed before still shows as a custom entry
+const COLORS = [['Red', '#f7768e'], ['Orange', '#ff9e64'], ['Amber', '#e0af68'], ['Green', '#9ece6a'], ['Teal', '#73daca'], ['Cyan', '#7dcfff'], ['Blue', '#7aa2f7'], ['Purple', '#bb9af7'], ['Pink', '#f5a3c7'], ['Grey', '#a9b1d6']]
 const blank = (driver = 'postgres'): Connection => ({ Name: '', Driver: driver, Host: '127.0.0.1', Database: '', SafeMode: '' })
 
 export function Connections() {
@@ -183,7 +187,7 @@ export function Connections() {
   if (conns.error) return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className="m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">webtuidb</h1></header><p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-del">{conns.error.message}</p><footer className="mt-16 text-ink-3 text-[12px]">Open the URL printed by <code>webtuidb --frontend</code>. It carries the access token.</footer></div></div>
   return (
     <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12">
-      <header className="flex flex-wrap items-baseline gap-2.5"><h1 className="flex-1 min-w-0 m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button><button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button><button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
+      <header className="relative flex flex-wrap items-baseline gap-2.5"><Favicon /><Mark size={44} className="absolute -left-[60px] top-0 max-[960px]:hidden" /><h1 className="flex-1 min-w-0 m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button><button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button><button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
       <p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-ink-2">Pick a database to browse and edit. Each connection's safe mode decides what needs a confirmation or a password before it is sent.</p>
       <form className="flex items-center gap-[10px] mt-6 pb-2 border-b border-accent before:content-['>'] before:text-accent before:[font:500_16px_var(--font-mono)]" onSubmit={(e) => { e.preventDefault(); fromUrl() }}>
         <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 px-0 py-1.5 text-[16px] leading-[1.3] focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} />
@@ -193,7 +197,7 @@ export function Connections() {
       {fail && (
         <div className="my-[1em] max-w-[72ch] popover border-del/50 px-3.5 py-2.5 text-[13px] motion-safe:animate-rise" role="alert">
           <div className="flex items-start gap-3"><div className="flex-1 min-w-0"><div className="text-del font-medium">{fail.head}</div><div className="text-ink-2 mt-0.5">{hint(fail.detail)}</div></div>
-            <button className="btn-ghost btn-icon text-ink-3 hover:text-ink -mr-1.5 -mt-1" aria-label="Dismiss" onClick={() => setFail(null)}>✕</button></div>
+            <button className="btn-ghost btn-icon text-ink-3 hover:text-ink -mr-1.5 -mt-1" aria-label="Dismiss" onClick={() => setFail(null)}><Icon n="x" /></button></div>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             {fail.c && !fail.c.Source && <button onClick={() => { const c = fail.c!; setFail(null); setEdit({ c, idx: list.findIndex((o) => o.Name === c.Name) }) }}>Edit connection…</button>}
             {fail.c && <button className="btn-ghost" onClick={() => connect.mutate(fail.c!.Name)}>Try again</button>}
@@ -227,7 +231,7 @@ export function Connections() {
                   {c.Source && <span className="chip ml-2 align-[3px] text-ink-3" title={`From the connection source ${c.Source}. Edit that file to change it.`}>source</span>}
                   <div className="mt-0.5 font-mono text-[12px] leading-normal text-ink-2 [overflow-wrap:anywhere]"><b className="font-normal text-ink mr-3">{LABELS[c.Driver] ?? c.Driver}</b>{fileBased.includes(c.Driver) ? c.Database : `${c.Host}${c.Port ? ':' + c.Port : ''}${c.Database ? '/' + c.Database : ''}`}{c.lastConnected && <span className="ml-3 text-ink-3" title={new Date(c.lastConnected).toLocaleString()}>connected {ago(c.lastConnected)}</span>}</div></div>
                 <div className="flex items-center gap-1.5 max-[760px]:col-[2/-1] max-[760px]:mt-[10px]">
-                  <button className="btn-ghost btn-icon text-[15px] leading-none" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}>⋯</button>
+                  <button className="btn-ghost btn-icon text-[15px] leading-none" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}><Icon n="more" /></button>
                   <button className="btn-primary" disabled={connect.isPending} onClick={() => { setMsg(''); open[c.Name] ? nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }) : connect.mutate(c.Name) }}>{connect.isPending && connect.variables === c.Name ? 'Connecting…' : open[c.Name] ? 'Resume' : 'Connect'}</button>
                 </div>
               </div>
@@ -291,6 +295,8 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
   const optsOf = (t: string) => Object.fromEntries(parts(t).map((o) => { const i = o.indexOf('='); return i < 0 ? [o, ''] : [o.slice(0, i).trim(), o.slice(i + 1).trim()] }))
   const clean = (x = c): Connection => ({ ...x, Port: x.Port ? Number(x.Port) : undefined, SSH: x.SSH?.Host ? x.SSH : null, Color: colorHex(x.Color ?? '') ?? x.Color })
   const colorBad = colorHex(c.Color ?? '') === null
+  const [customColor, setCustomColor] = useState(false) // 'Custom…' picked: the code or name can be typed
+  const picked = (c.Color ?? '').trim().toLowerCase(), isPreset = !picked || COLORS.some(([, h]) => h === picked)
   const why = !c.Name?.trim() ? 'A name is required.' : colorBad ? 'Use a colour name like teal or a code like #7aa2f7.' : ''
   // closing a form that differs from what it opened with asks first (Escape, the backdrop, ✕ and Cancel all come here)
   const close = async () => { if ((dirty.current || JSON.stringify(c) !== JSON.stringify(init)) && !(await confirm('Discard the changes to this connection?', undefined, 'Discard'))) return; onClose() }
@@ -343,7 +349,14 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         {field('Group', 'Group')}
         <label>Tag</label>
         <Select className="w-full" aria-label="Tag" value={c.Tag ?? ''} onChange={(v) => set('Tag', v)} options={[{ value: '', label: 'none' }, ...(meta.tags ?? []).map((t) => t.name), ...(c.Tag && !meta.tags?.some((t) => t.name === c.Tag) ? [c.Tag] : [])]} />
-        {field('Color', 'Color')}
+        <label htmlFor={uid + 'Color'}>Color</label>
+        <div className="flex items-center gap-2">
+          <span className="w-5 h-5 flex-none rounded-[2px] border border-rule-2" style={{ background: colorHex(c.Color ?? '') || 'transparent' }} aria-hidden />
+          <Select id={uid + 'Color'} className="flex-1" aria-label="Color" value={customColor ? '__custom' : isPreset ? picked : (c.Color as string)}
+            onChange={(v) => { if (v === '__custom') { setCustomColor(true); return } setCustomColor(false); set('Color', v) }}
+            options={[{ value: '', label: 'none' }, ...COLORS.map(([label, value]) => ({ value, label })), ...(isPreset ? [] : [{ value: c.Color as string, label: `Custom ${c.Color}` }]), { value: '__custom', label: 'Custom…' }]} />
+          {customColor && <input aria-label="Color code or name" className="w-40" placeholder="#7aa2f7 or teal" autoFocus value={c.Color ?? ''} onChange={(e) => set('Color', e.target.value)} />}
+        </div>
         {colorBad && <p className="text-del m-0" style={{ gridColumn: '1 / -1' }} role="alert">Use a colour name like teal or a code like #7aa2f7.</p>}
         <label>Read only</label>
         <label className="flex items-center gap-2 !text-left"><input type="checkbox" checked={!!c.ReadOnly} onChange={(e) => set('ReadOnly', e.target.checked)} />Refuse every statement that changes data</label>
@@ -353,10 +366,10 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
           <label htmlFor={uid + 'ssh'}>SSH tunnel host</label>
           <input id={uid + 'ssh'} value={c.SSH?.Host ?? ''} onChange={(e) => set('SSH', { Port: 22, User: '', Key: '', Password: '', ...c.SSH, Host: e.target.value })} />
           {c.SSH?.Host && <>
-            <label>SSH user</label><input value={c.SSH.User} onChange={(e) => set('SSH', { ...c.SSH!, User: e.target.value })} />
-            <label>SSH port</label><input type="number" value={c.SSH.Port || ''} placeholder="22" onChange={(e) => set('SSH', { ...c.SSH!, Port: Number(e.target.value) })} />
-            <label>SSH key file</label><input value={c.SSH.Key} placeholder="empty = password or agent" onChange={(e) => set('SSH', { ...c.SSH!, Key: e.target.value })} />
-            <label>SSH password</label><input type="password" autoComplete="new-password" value={c.SSH.Password} onChange={(e) => set('SSH', { ...c.SSH!, Password: e.target.value })} />
+            <label htmlFor={uid + 'ssh-user'}>SSH user</label><input id={uid + 'ssh-user'} value={c.SSH.User} onChange={(e) => set('SSH', { ...c.SSH!, User: e.target.value })} />
+            <label htmlFor={uid + 'ssh-port'}>SSH port</label><input id={uid + 'ssh-port'} type="number" value={c.SSH.Port || ''} placeholder="22" onChange={(e) => set('SSH', { ...c.SSH!, Port: Number(e.target.value) })} />
+            <label htmlFor={uid + 'ssh-key'}>SSH key file</label><input id={uid + 'ssh-key'} value={c.SSH.Key} placeholder="empty = password or agent" onChange={(e) => set('SSH', { ...c.SSH!, Key: e.target.value })} />
+            <label htmlFor={uid + 'ssh-pw'}>SSH password</label><input id={uid + 'ssh-pw'} type="password" autoComplete="new-password" value={c.SSH.Password} onChange={(e) => set('SSH', { ...c.SSH!, Password: e.target.value })} />
           </>}
         </>}
         <label htmlFor={uid + 'opts'}>Options</label><input id={uid + 'opts'} aria-label="Options" placeholder="key=value ;; key=value (driver extras)" value={optText} onChange={(e) => { setOptText(e.target.value); set('Options', optsOf(e.target.value)) }} />

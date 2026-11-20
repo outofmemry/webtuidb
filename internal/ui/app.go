@@ -873,7 +873,7 @@ func (a *App) whichKey(w int) []string {
 func (a *App) topBar() string {
 	th := a.th
 	bar := th.StatusBar
-	l := th.TabActive.Render(" ◆ webtuidb ") + bar.Render(" ")
+	l := th.TabActive.Render(" ▣ webtuidb ") + bar.Render(" ")
 	var right string
 	if w := a.ws(); w != nil {
 		left, rightParts := w.crumbs(th)

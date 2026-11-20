@@ -15,7 +15,20 @@ var Logo = []string{
 	`  \_/\_/ \___|_.__/ \__|\__,_|_|\__,_|_.__/ `,
 }
 
-const logoW = 44
+// Mark is the webtuidb mark in box-drawing characters, as tall as Logo: two frames nested in each other, each open on a different
+// side, and a cursor block in the middle. The web UI draws the same shape (web/src/utils/logo.ts).
+var Mark = []string{
+	"╭──────╴ ",
+	"│ ╭───╮ │",
+	"│ │ █ │ │",
+	"│  ╶──╯ │",
+	"╰───────╯",
+}
+
+const markW = 9
+
+// logoW is the width of the banner: the mark, a gap, the wordmark.
+const logoW = markW + 3 + 44
 
 // frame draws content inside a rounded border with the title set into the top edge.
 // The result is exactly w cells wide and h lines tall; content is clipped or padded to fit.

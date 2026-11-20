@@ -696,7 +696,7 @@ func (w *welcome) view(th Theme, W, H int) string {
 	}
 	if H >= 26 {
 		for i, l := range Logo {
-			line := "  " + th.LogoStyle(i, len(Logo)).Render(l)
+			line := "  " + th.LogoStyle(i, len(Logo)).Render(Mark[i]) + "   " + th.LogoStyle(i, len(Logo)).Render(l)
 			if W >= logoW+50 && i < len(tag) {
 				line += "   " + tag[i]
 			}
