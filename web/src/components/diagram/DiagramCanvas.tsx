@@ -37,6 +37,14 @@ const load = (k: string): Record<string, Pos> => { try { return JSON.parse(local
 
 type Ctx = { x: number; y: number; t: DiagramTable; col?: string }
 
+// clampAxis keeps the diagram on screen along one axis: its edges may not leave the viewport (with PAD to spare), so there is no panning
+// into empty space. A diagram smaller than the viewport can move only inside it; a larger one only as far as its own edges.
+const PAD = 20
+function clampAxis(v: number, k: number, c0: number, c1: number, size: number) {
+  const a = PAD - c0 * k, b = size - PAD - c1 * k
+  return Math.min(Math.max(a, b), Math.max(Math.min(a, b), v))
+}
+
 export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, colors = {}, onColor, onDelete, onNote, onStructure, onLink }: {
   tables: DiagramTable[]; storageKey: string; query: string; centerOn?: string; canLink: boolean
   colors?: Record<string, string>; onColor?: (table: string, colour: string) => void; onDelete?: (t: DiagramTable) => void; onNote?: (m: string) => void
@@ -58,10 +66,18 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
     const r = svg.current!.getBoundingClientRect()
     return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }
   }
+  // the tables' extent in diagram units, kept in a ref so the wheel listener (registered once) and the drag handlers see the current one
+  const extent = useRef({ x0: 0, y0: 0, x1: 0, y1: 0 })
+  { const ps = tables.map((t) => ({ p: pos[tk(t.ref)], h: boxH(t) })).filter((e) => e.p)
+    if (ps.length) extent.current = { x0: Math.min(...ps.map((e) => e.p.x)), y0: Math.min(...ps.map((e) => e.p.y)), x1: Math.max(...ps.map((e) => e.p.x + BW)), y1: Math.max(...ps.map((e) => e.p.y + e.h)) } }
+  const clampView = (v: View): View => {
+    const r = svg.current?.getBoundingClientRect(), e = extent.current
+    return r ? { k: v.k, x: clampAxis(v.x, v.k, e.x0, e.x1, r.width), y: clampAxis(v.y, v.k, e.y0, e.y1, r.height) } : v
+  }
   const zoomAt = (f: number, cx?: number, cy?: number) => setView((v) => {
     const r = svg.current?.getBoundingClientRect(), mx = cx ?? (r?.width ?? 0) / 2, my = cy ?? (r?.height ?? 0) / 2
     const k = Math.min(2.5, Math.max(0.2, v.k * f))
-    return { k, x: mx - (mx - v.x) * (k / v.k), y: my - (my - v.y) * (k / v.k) }
+    return clampView({ k, x: mx - (mx - v.x) * (k / v.k), y: my - (my - v.y) * (k / v.k) })
   })
   // a React onWheel is passive and cannot stop the page from scrolling
   useEffect(() => {
@@ -82,7 +98,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
   // opened from a table's menu: that table sits in the middle of the canvas at full size
   useEffect(() => {
     const t = centerOn && byKey.get(centerOn), p = t && pos[tk(t.ref)], r = svg.current?.getBoundingClientRect()
-    if (t && p && r) setView({ k: 1, x: r.width / 2 - (p.x + BW / 2), y: r.height / 2 - (p.y + boxH(t) / 2) })
+    if (t && p && r) setView(clampView({ k: 1, x: r.width / 2 - (p.x + BW / 2), y: r.height / 2 - (p.y + boxH(t) / 2) }))
   }, [centerOn, tables.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const down = (e: React.PointerEvent) => {
@@ -98,7 +114,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return
     moved.current = true
-    if (d.kind === 'pan') setView((v) => ({ ...v, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy }))
+    if (d.kind === 'pan') setView((v) => clampView({ ...v, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy }))
     else if (d.kind === 'box') { const w = world(e); setPos((p) => ({ ...p, [d.key]: { x: w.x - d.ox, y: w.y - d.oy } })) }
     else setGhost(world(e))
   }
@@ -127,7 +143,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
 
   return (
     <div className="flex-1 min-h-0 relative bg-canvas" data-ctx="diagram">
-      <div className="absolute right-3 bottom-3 z-[2] flex gap-1">
+      <div className="absolute right-3 bottom-3 z-[2] flex gap-1 [&>button]:bg-panel [&>button:hover]:bg-raised">
         <button onClick={() => zoomAt(1.25)} aria-label="Zoom in">+</button><button onClick={() => zoomAt(0.8)} aria-label="Zoom out">−</button>
         <button onClick={fit}>Fit</button>
         <button onClick={() => { setPos(autoLayout(tables)); setTimeout(fit, 0) }} title="Forget the arrangement and lay the tables out again">Reset layout</button>
@@ -166,7 +182,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
         </g>
       </svg>
       {ctx && <>
-        <div className="fixed inset-0 z-40" onMouseDown={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null) }} />
+        <div className="fixed inset-0 z-40" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null) }} />
         <div className="popover fixed z-50 min-w-[190px] py-1 flex flex-col motion-safe:animate-pop" style={{ left: Math.min(ctx.x, window.innerWidth - 210), top: Math.min(ctx.y, window.innerHeight - 190) }} role="menu" aria-label={`Menu for ${ctx.t.ref.Name}`}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setCtx(null) } }}>
           {ctx.col && <button className="menu-item" role="menuitem" autoFocus onClick={() => { const c = ctx.col!; setCtx(null); copyText(c).then(() => onNote?.(`Copied ${c}`), (er) => onNote?.(String(er))) }}>Copy column name</button>}

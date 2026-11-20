@@ -15,13 +15,13 @@ export function SortDialog({ columns, sort, onApply, onClose }: { columns: strin
           <span className="w-5 text-ink-3">{i + 1}</span>
           <Select aria-label={`Column ${i + 1}`} value={r.Column} onChange={(v) => set(i, { Column: v })} options={columns} />
           <Select aria-label={`Direction ${i + 1}`} value={r.Desc ? 'desc' : 'asc'} onChange={(v) => set(i, { Desc: v === 'desc' })} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} />
-          <button className="btn-ghost" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
+          <button className="btn-ghost" aria-label={`Remove column ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
         </div>
       ))}
       <div className={ACTIONS}>
         <button onClick={() => setRows([...rows, { Column: columns.find((c) => !rows.some((r) => r.Column === c)) ?? columns[0], Desc: false }])}>Add column</button>
         <span className="flex-1" /><button onClick={onClose}>Cancel</button>
-        <button className="btn-primary" onClick={() => onApply(rows.filter((r, i) => r.Column && rows.findIndex((x) => x.Column === r.Column) === i))}>Sort</button>
+        <button className="btn-primary" disabled={!rows.some((r) => r.Column)} title={rows.some((r) => r.Column) ? undefined : 'Add a column to sort by'} onClick={() => onApply(rows.filter((r, i) => r.Column && rows.findIndex((x) => x.Column === r.Column) === i))}>Sort</button>
       </div>
     </Dialog>
   )

@@ -19,7 +19,7 @@ export function match(q: string, s: string): number {
   if (at >= 0) return at
   let j = 0, first = -1, last = 0
   for (let i = 0; i < h.length && j < t.length; i++) if (h[i] === t[j]) { if (first < 0) first = i; last = i; j++ }
-  return j === t.length ? 1000 + last - first : -1
+  return j === t.length && last - first + 1 <= t.length * 2 ? 1000 + last - first : -1
 }
 
 export function Palette({ items, onClose }: { items: PaletteItem[]; onClose: () => void }) {
@@ -44,9 +44,9 @@ export function Palette({ items, onClose }: { items: PaletteItem[]; onClose: () 
             <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className="text-ink-3 text-[11.5px] truncate max-w-[40%]">{it.detail}</span>}
           </div>
         ))}
-        {!shown.length && <div className="p-2 text-ink-2">Nothing matches.</div>}
+        {!shown.length && <div role="status" className="p-2 text-ink-2">Nothing matches.</div>}
       </div>
-      <div className="flex gap-3 mt-2 text-[11.5px] text-ink-3 font-mono"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Alt+Enter</kbd> new tab</span><span><kbd>Tab</kbd> complete</span><span><kbd>^</kbd> starts with, <kbd>$</kbd> ends with</span></div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-[11.5px] text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> open</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
     </Dialog>
   )
 }

@@ -21,7 +21,7 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
   }, [])
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[70]" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} aria-hidden />
+      <div className="fixed inset-0 z-[70]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} aria-hidden />
       {children}
     </>,
     document.body,
