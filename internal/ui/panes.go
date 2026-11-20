@@ -289,6 +289,11 @@ func (d *paneDlg) View(th Theme, maxW, maxH int) string {
 	w, vis := maxW-2, max(4, maxH-6)
 	all := d.lines(th, w-4)
 	d.top = clamp(d.top, 0, max(0, len(all)-vis))
+	widest := 0
+	for _, l := range all {
+		widest = max(widest, ansi.StringWidth(l))
+	}
+	d.left = clamp(d.left, 0, max(0, widest-(w-4))) // no scrolling past the right edge of the widest line
 	body := all[d.top:min(len(all), d.top+vis)]
 	out := make([]string, len(body))
 	for i, l := range body {

@@ -58,6 +58,7 @@ type Workspace struct {
 
 	focusSB      bool
 	focusDetail  bool // the row-detail pane has the keyboard (focus_right from the grid)
+	detailOff    int  // the first body line of the row-detail pane that shows: it scrolls to keep the current field in view
 	showSB       bool
 	showDetail   bool
 	showConsole  bool
@@ -1298,16 +1299,17 @@ func firstKey(m *keymap.Map, action string) string {
 }
 
 func (w *Workspace) detailView(th Theme, W, H int) string {
-	var lines []string
+	var head, body []string
 	d, ok := w.tab().(detailer)
 	if !ok || len(d.Detail()) == 0 {
-		lines = append(lines, "", th.Dim.Render("  select a row"))
+		body = append(body, "", th.Dim.Render("  select a row"))
 	}
 	if i, has := w.tab().(interface{ DetailInfo() string }); has && ok {
-		if info := i.DetailInfo(); info != "" { // the current column's type · nullable · default · key
-			lines = append(lines, th.Dim.Render(" "+fit(info, max(1, W-2))), "")
+		if info := i.DetailInfo(); info != "" { // the current column's type · nullable · default · key; stays pinned above the fields
+			head = append(head, th.Dim.Render(" "+fit(info, max(1, W-2))), "")
 		}
 	}
+	curA, curB := -1, -1 // the body lines of the field the cursor is on
 	if ok {
 		field := 0
 		for _, l := range d.Detail() {
@@ -1319,19 +1321,40 @@ func (w *Workspace) detailView(th Theme, W, H int) string {
 			if strings.HasPrefix(name, "*") {
 				mark, name = th.Warn.Render("*"), name[1:]
 			}
-			if w.focusDetail && field == d.DetailCol() { // the pane's cursor is the grid's column
+			cur := field == d.DetailCol()
+			if w.focusDetail && cur { // the pane's cursor is the grid's column
 				mark = th.Accent.Render("▸")
 			}
+			start := len(body)
 			field++
-			lines = append(lines, mark+th.Accent.Render(strings.TrimSpace(name)))
+			body = append(body, mark+th.Accent.Render(strings.TrimSpace(name)))
 			if val == "NULL" {
-				lines = append(lines, "  "+th.Null.Render("NULL"))
+				body = append(body, "  "+th.Null.Render("NULL"))
 			} else {
 				for _, wl := range wrapText(val, W-3) {
-					lines = append(lines, "  "+wl)
+					body = append(body, "  "+wl)
 				}
+			}
+			if cur {
+				curA, curB = start, len(body)-1
 			}
 		}
 	}
-	return strings.Join(padLines(lines, W, H), "\n")
+	// scroll: a row with more fields than the pane is tall keeps the current field in view, moving only as far as needed
+	h := max(1, H-len(head))
+	off := w.detailOff
+	if curA >= 0 {
+		if curA < off {
+			off = curA
+		}
+		if curB >= off+h {
+			off = curB - h + 1
+		}
+		if curB-curA+1 > h { // a field taller than the pane starts at its name
+			off = curA
+		}
+	}
+	off = max(0, min(off, len(body)-h))
+	w.detailOff = off
+	return strings.Join(padLines(append(head, body[off:]...), W, H), "\n")
 }
