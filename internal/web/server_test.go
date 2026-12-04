@@ -140,7 +140,7 @@ func newEnvCfg(t *testing.T, safe string, mutate func(*config.Config)) *env {
 	s := New(Options{
 		Cfg: cfg, ConnPath: dir + "/connections.toml", State: st,
 		Hist: &store.History{Dir: dir + "/history"}, Queries: &store.Queries{Root: dir + "/queries"},
-		Token: "tok",
+		Secure: true, Token: "tok",
 		Conns: []config.Connection{{Name: "c1", Driver: config.Postgres, Host: "h", Database: "app", Password: "pw", SafeMode: safe}},
 		Connect: func(ctx context.Context, c config.Connection) (*ui.Opened, error) {
 			return &ui.Opened{Sess: fake, Password: c.Password}, nil
@@ -202,6 +202,36 @@ func TestAuth(t *testing.T) {
 	resp, _ := http.DefaultClient.Do(req)
 	if resp.StatusCode != 403 {
 		t.Fatalf("foreign origin: got %d, want 403", resp.StatusCode)
+	}
+}
+
+// Without --secure a local client needs no token, but a foreign Host (DNS rebinding) or Origin is still refused.
+func TestAuthWithoutSecure(t *testing.T) {
+	ts := httptest.NewServer(New(Options{Cfg: config.Defaults()}).Handler())
+	t.Cleanup(ts.Close)
+	get := func(host, origin string) int {
+		req, _ := http.NewRequest("GET", ts.URL+"/api/connections", nil)
+		if host != "" {
+			req.Host = host
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := get("", ""); c != 200 {
+		t.Fatalf("local client without a token: %d, want 200", c)
+	}
+	if c := get("evil.example:7788", ""); c != 401 {
+		t.Fatalf("foreign Host: %d, want 401", c)
+	}
+	if c := get("", "http://evil.example"); c != 403 {
+		t.Fatalf("foreign Origin: %d, want 403", c)
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 // R-011: concurrent chat requests share one store without a race (run with -race).
 func TestChatsStoreOnce(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	s := New(Options{Cfg: config.Defaults(), Token: "t"})
+	s := New(Options{Cfg: config.Defaults(), Secure: true, Token: "t"})
 	var n atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {

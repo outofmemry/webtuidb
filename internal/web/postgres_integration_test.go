@@ -33,7 +33,7 @@ func TestPostgresRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := store.LoadState(dir + "/state.json")
 	srv := httptest.NewServer(web.New(web.Options{
-		Cfg: config.Defaults(), Conns: []config.Connection{c}, State: st, Token: "t",
+		Cfg: config.Defaults(), Conns: []config.Connection{c}, State: st, Secure: true, Token: "t",
 		Hist: &store.History{Dir: dir + "/h"}, Queries: &store.Queries{Root: dir + "/q"},
 	}).Handler())
 	defer srv.Close()
