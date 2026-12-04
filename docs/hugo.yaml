@@ -58,18 +58,22 @@ params:
   description: Documentation for webtuidb, a TablePlus-style database client for the terminal and the browser.
   navbar:
     displayTitle: true
-    displayLogo: false
+    displayLogo: true
+    logo:
+      path: images/logo.svg
+      width: 24
+      height: 24
   page:
     width: wide
   theme:
     default: dark
-    displayToggle: true
+    displayToggle: false
   footer:
-    enable: true
+    enable: false
     displayCopyright: false
     displayPoweredBy: false
     width: normal
-  displayUpdatedDate: true
+  displayUpdatedDate: false
   dateFormat: "2 January 2006"
   search:
     enable: true
