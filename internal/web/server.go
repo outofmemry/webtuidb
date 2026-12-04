@@ -46,7 +46,8 @@ type Options struct {
 	Hist     *store.History
 	Queries  *store.Queries
 	Listen   string
-	Token    string // "" = random
+	Secure   bool   // require the bearer token (--secure); off = any loopback client, see credentialed
+	Token    string // with Secure: "" = random
 	Open     bool
 	Insecure bool           // allow a non-loopback Listen
 	Connect  ui.ConnectFunc // nil = ui.DefaultConnect; tests inject a fake
@@ -75,7 +76,7 @@ func New(o Options) *Server {
 	if o.Connect == nil {
 		o.Connect = ui.DefaultConnect
 	}
-	if o.Token == "" {
+	if o.Secure && o.Token == "" {
 		o.Token = randID(16)
 	}
 	s := &Server{o: o, sessions: map[string]*session{}}
@@ -113,7 +114,7 @@ func loopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Run serves until interrupted. It prints the URL (with the token in the fragment, which
+// Run serves until interrupted. It prints the URL (with --secure, the token in the fragment, which
 // browsers never send to a server) and closes every open session on exit.
 func Run(o Options) error {
 	if o.Listen == "" {
@@ -137,7 +138,10 @@ func Run(o Options) error {
 	if !s.tls() && !loopback(o.Listen) {
 		fmt.Fprintf(os.Stderr, "webtuidb: WARNING: serving plain HTTP on %s; the token, any login password and your data cross the network unencrypted (set [web] tls_cert and tls_key)\n", o.Listen)
 	}
-	url := fmt.Sprintf("%s://%s/#token=%s", s.scheme(), ln.Addr(), s.o.Token)
+	url := fmt.Sprintf("%s://%s/", s.scheme(), ln.Addr())
+	if o.Secure {
+		url += "#token=" + s.o.Token
+	}
 	fmt.Println("webtuidb web UI:", url)
 	if _, err := fs.Stat(distFS, "dist/index.html"); err != nil {
 		fmt.Fprintln(os.Stderr, "webtuidb: the web app is not built into this binary; run `make web` then `make build` (the API still works)")
@@ -271,17 +275,31 @@ func (s *Server) authorized(r *http.Request) bool {
 	return s.credentialed(r)
 }
 
+// credentialed: with --secure, the bearer token; with a [web] password, the login cookie (in place of the token).
+// Without either, any client that reached a loopback listener by a loopback name: the Host check stops DNS
+// rebinding (a foreign name resolved to 127.0.0.1), which the Origin check misses on a same-origin GET. A
+// non-loopback listener with neither is the open server main.go only starts with WEBTUIDB_INSECURE=1.
 func (s *Server) credentialed(r *http.Request) bool {
 	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if subtle.ConstantTimeCompare([]byte(got), []byte(s.o.Token)) == 1 {
+	if s.o.Secure && subtle.ConstantTimeCompare([]byte(got), []byte(s.o.Token)) == 1 {
 		return true
 	}
-	if s.o.Cfg.Web.Password != "" { // the login cookie stands in for the token
-		if c, err := r.Cookie(cookieName); err == nil {
-			return s.logins.valid(c.Value)
-		}
+	if s.o.Cfg.Web.Password != "" {
+		c, err := r.Cookie(cookieName)
+		return err == nil && s.logins.valid(c.Value)
 	}
-	return false
+	if s.o.Secure {
+		return false
+	}
+	if s.o.Listen != "" && !loopback(s.o.Listen) {
+		return true
+	}
+	h, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		h = strings.Trim(r.Host, "[]")
+	}
+	ip := net.ParseIP(h)
+	return h == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 type handler func(r *http.Request) (any, error)

@@ -58,7 +58,8 @@ func run() error {
 	frontend := flag.Bool("frontend", false, "serve the web UI instead of starting the terminal UI")
 	listen := flag.String("listen", "127.0.0.1:7788", "with --frontend: address to listen on")
 	openBrowser := flag.Bool("open", false, "with --frontend: open the browser")
-	token := flag.String("token", "", "with --frontend: API token (default: random)")
+	secure := flag.Bool("secure", false, "with --frontend: require an API token (printed in the URL); off = any local client may use the API")
+	token := flag.String("token", "", "with --frontend: API token (implies --secure; default: random)")
 	insecure := flag.Bool("insecure-listen", false, "with --frontend: allow a non-loopback --listen address (credentials go over the network)")
 	mcpStdio := flag.Bool("mcp", false, "serve the MCP tools over stdio and exit")
 	version := flag.Bool("version", false, "print the version and exit")
@@ -152,7 +153,7 @@ func run() error {
 		var stray []string
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "listen", "open", "token", "insecure-listen":
+			case "listen", "open", "secure", "token", "insecure-listen":
 				stray = append(stray, "--"+f.Name)
 			}
 		})
@@ -235,15 +236,16 @@ func run() error {
 		if *token == "" {
 			*token = os.Getenv("WEBTUIDB_TOKEN")
 		}
+		*secure = *secure || *token != ""
 		if pw := os.Getenv("WEBTUIDB_PASSWORD"); pw != "" {
 			cfg.Web.Password = pw
 		}
-		if *insecure && *token == "" && cfg.Web.Password == "" && os.Getenv("WEBTUIDB_INSECURE") != "1" {
-			return fmt.Errorf("--insecure-listen without authentication: set WEBTUIDB_PASSWORD or WEBTUIDB_TOKEN (or [web] password / --token), or WEBTUIDB_INSECURE=1 to accept an open server")
+		if *insecure && !*secure && cfg.Web.Password == "" && os.Getenv("WEBTUIDB_INSECURE") != "1" {
+			return fmt.Errorf("--insecure-listen without authentication: pass --secure, or set WEBTUIDB_PASSWORD or WEBTUIDB_TOKEN (or [web] password / --token), or WEBTUIDB_INSECURE=1 to accept an open server")
 		}
 		return web.Run(web.Options{
 			Cfg: cfg, Conns: conns, ConnPath: connPath, CfgPath: *cfgPath, State: state, Hist: d.Hist, Queries: d.Queries,
-			Listen: *listen, Token: *token, Open: *openBrowser, Insecure: *insecure, Version: versionString(),
+			Listen: *listen, Secure: *secure, Token: *token, Open: *openBrowser, Insecure: *insecure, Version: versionString(),
 		})
 	}
 	app := ui.NewApp(d)
