@@ -49,7 +49,7 @@ export function Hero() {
         <div aria-hidden="true" className="mt-10 overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_10%,black_90%,transparent)]">
           <div className="flex w-max animate-marquee">
             {[...ENGINES, ...ENGINES].map((e, i) => (
-              <span key={i} className="flex items-center gap-2 pr-7 text-[14px] text-ink-2"><EngineLogo slug={e.slug} color={e.color} className="size-[18px]" />{e.name}</span>
+              <span key={i} className="flex items-center gap-2 pr-7 text-[14px] text-ink-2">{e.slug ? <EngineLogo slug={e.slug} color={e.color} className="size-[18px]" /> : <span className="grid h-[18px] min-w-[18px] place-items-center rounded-[4px] px-[3px] text-[9px] font-bold leading-none text-page" style={{ background: e.color }}>{e.mark}</span>}{e.name}</span>
             ))}
           </div>
         </div>
@@ -203,17 +203,20 @@ export function Pair() {
   )
 }
 
+// The engines spill across the card the way Rex's capsules do: a field of glass capsules over the top and the right,
+// running off the edges and overlapping, with the copy in the open corner at the bottom left. On a phone
+// or a tablet the field sits above the copy.
 export function Engines() {
   return (
-    <section className={`${PANEL} grid items-center glow text-moon lg:grid-cols-2`}>
-      <div className={`${PAD} lg:py-28`}>
-        <Lead dark title="Eight engines, one grid.">PostgreSQL, MySQL, MariaDB, ClickHouse, Cassandra, DynamoDB, Redis and MongoDB. Redshift, Greenplum and Vertica connect through the PostgreSQL driver, SingleStore through MySQL’s.</Lead>
+    <section className={`${PANEL} relative glow text-moon lg:flex lg:min-h-[clamp(860px,62vw,940px)] lg:items-end`}>
+      <Capsules />
+      <div className={`relative z-10 ${PAD} lg:max-w-[min(640px,45%)] max-lg:pt-4`}>
+        <Lead dark title="Twenty-five engines, one grid.">Relational, analytical, document, key-value and time-series databases, on your machine or in the cloud. Redshift, Greenplum and Vertica connect through the PostgreSQL driver, SingleStore through MySQL’s.</Lead>
         <div className="mt-14 grid gap-10 sm:grid-cols-2">
           <Feature dark icon={<PasteUrl />} title="Paste a URL">Paste a connection URL and you are in. SSH tunnels and TLS are there when you need them.</Feature>
-          <Feature dark icon={<Documents />} title="Documents too">MongoDB, Redis and DynamoDB add Json and Tree views beside the grid.</Feature>
+          <Feature dark icon={<Documents />} title="Documents too">MongoDB, Redis, DynamoDB and Elasticsearch add Json and Tree views beside the grid.</Feature>
         </div>
       </div>
-      <Capsules />
     </section>
   )
 }

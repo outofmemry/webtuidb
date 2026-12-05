@@ -146,7 +146,9 @@
 .cap-face::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .38) 48%, transparent 60%); mix-blend-mode: overlay; animation: sweep 7s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -.9s); pointer-events: none; }
 .cap-glow { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 calc(var(--w) * .06) rgba(255, 255, 255, .7)) drop-shadow(0 0 calc(var(--w) * .14) color-mix(in srgb, var(--c) 60%, #fff)); }
 .cap-led { display: block; width: calc(var(--w) * .38); height: calc(var(--w) * .38); background: radial-gradient(circle, #fff 1.25px, transparent 1.75px) 0 0 / 4.5px 4.5px; }
-.cap-label, .cap-num { position: absolute; bottom: 11%; font: 600 calc(var(--w) * .046) / 1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 1px rgba(10, 6, 30, .45); }
+/* the letters an engine without a logo shows, lit in the same dots */
+.cap-led-text { display: block; font: 900 calc(var(--w) * .2) / 1 var(--font-sans); letter-spacing: -.02em; color: transparent; background: radial-gradient(circle, #fff 1.1px, transparent 1.5px) 0 0 / 3.2px 3.2px; -webkit-background-clip: text; background-clip: text; }
+.cap-label, .cap-num { position: absolute; bottom: 11%; font: 600 max(7px, calc(var(--w) * .052)) / 1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 1px rgba(10, 6, 30, .45); }
 .cap-label { left: 10%; }
 .cap-num { right: 10%; color: rgba(255, 255, 255, .5); }
 .cap-shine { position: absolute; border-radius: 9px; background: linear-gradient(rgba(255, 255, 255, .95), rgba(255, 255, 255, 0)); }
