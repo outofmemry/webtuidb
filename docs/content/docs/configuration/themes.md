@@ -24,15 +24,37 @@ name = "jade-dark"
 | `auto` | `dark` or `light`: the terminal UI follows the background colour the terminal reports (and switches when it changes); the web follows the browser's `prefers-color-scheme`. |
 | `silver-dark`, `jade-dark`, `polaris-dark`, `sunset-dark` | Dark variants built on `dark`. |
 | `sunset-light` | A light variant built on `light`. |
+| any Ghostty theme | Every theme Ghostty ships (1,200+, from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)), by its Ghostty name: `"Catppuccin Mocha"`, `"Gruvbox Dark"`, `"Rose Pine Dawn"`. The settings list in both UIs has them all, with a filter. |
 | any installed theme | The folder or file name of a theme in `~/.config/webtuidb/themes/` (see [Installing themes](#installing-themes-from-git)). |
 
-Names are forgiving: `"Silver Dark"` and `"silver_dark"` both mean `silver-dark`. A name that is neither built in nor installed stops the program: `theme.name: "nord" is not one of dark|light|auto|silver-dark|…`.
+Built-in names are forgiving: `"Silver Dark"` and `"silver_dark"` both mean `silver-dark`. Ghostty names are matched exactly as Ghostty spells them. A name that is none of these stops the program: `theme.name: "nord" is not a built-in, installed or Ghostty theme`.
+
+### Ghostty themes
+
+A Ghostty theme is a background, a text colour and the 16 terminal colours. webtuidb turns that into its full palette the same way for both UIs: the background paints the window and the editor, the text colour is the text, blue (or bright blue, whichever stands out more on the background) is the accent, magenta the keywords, green the strings and new rows, red errors and deleted rows, yellow warnings and edited rows. The grid, borders, status line and sidebar are mixed from the background and the text. A theme with a light background makes the web UI light. `[theme.colors]` still overrides single colours on top.
+
+### Colours that follow the theme
+
+The colours offered for a connection, a tag and a sidebar item are presets: red, orange, amber, green, teal, cyan,
+blue, purple, pink and grey. A preset is saved as its usual code (purple is `#bb9af7`), and both UIs draw it as the
+theme's colour of that name, the keys `color.red` … `color.grey`. A Ghostty theme fills them from its terminal
+colours, so a purple connection is the theme's purple, and the workspace accent and the terminal's borders change
+with the theme. Override one like any other key (`"color.purple" = "#c678dd"` under `[theme.colors]`). A colour
+you typed yourself, such as `#123456`, is used as it is.
+
+### Previewing themes
+
+In settings, open **theme → name**. The theme browser lists every theme on the left and draws a small database
+editor on the right in the theme under the cursor: the sidebar, tabs, a grid with a selected, an edited, an added and
+a deleted row, a SQL statement and the status line, as Ghostty's theme list does. Type to filter the list and use the
+arrow keys (or the pointer, on the web) to preview. Enter or a click picks the theme for the settings form, Esc goes
+back without picking, and nothing changes on screen until **Save** writes it.
 
 ### How to change it
 
 | | Terminal | Web |
 |---|---|---|
-| Settings editor | {{< key "C-d ," >}}, `theme.name`, {{< key "Enter" >}} opens the picker, then {{< key "s" >}} | {{< key "C-d ," >}} or **Settings**, section **theme**, the **name** drop-down, **Save** |
+| Settings editor | {{< key "C-d ," >}}, `theme.name`, {{< key "Enter" >}} opens the picker, then {{< key "s" >}} | {{< key "C-d ," >}} or **Settings**, section **theme**, **name** opens the theme browser, then **Save** |
 | Takes effect | at once, after the save | at once on that page |
 
 The picker lists the built-in names first, then every installed theme. `theme.file` is read-only in the web form (it names a file on the server).
@@ -64,6 +86,7 @@ A value is `#rgb`, `#rrggbb` or an ANSI colour number `0`–`255`. The keys:
 | Key | Terminal UI | Web |
 |---|---|---|
 | `accent` | focus, titles, keys in hints, active borders | `--accent` (outside a workspace; inside, the connection's colour is the accent) |
+| `fg` | the text; the terminal UI sets the terminal's text colour to it | `--ink` |
 | `dim` | secondary text, NULL (italic), hint labels | `--ink-2` |
 | `error` | error messages | `--del` (deleted marks, errors) |
 | `ok` | success messages | `--new` (new rows) |
@@ -157,6 +180,7 @@ The web UI does not copy the terminal palette one to one. Its own design (`web/D
 
 - **The connection's colour runs the workspace.** Once connected, the connection's `color` is the only accent: the badge, the active tab, the selected row, the primary button, the focus ring. The theme's `accent` shows outside a workspace (the Connections page, the settings dialog). A connection without a colour uses the terminal's blue `#7aa2f7`.
 - **Dark or light** comes from the name: `light` and `*-light` themes use light mode, `auto` follows `prefers-color-scheme`, everything else is dark.
+- **Ghostty themes** are sent in full, the same colours the terminal uses, plus the page surfaces (`canvas`, `panel`, `rule`, `faint`, which set `--canvas`, `--panel`, `--rule` and `--ink-3`), mixed from the theme's background and text.
 - **Named palettes** are a smaller copy in the web: each built-in variant sets `accent`, `error`, `ok`, `warn`, `dim`, `border` and `selection`. The other keys keep the web's own dark or light values unless your file or `[theme.colors]` sets them.
 - **Marks never change hue.** Edited cells, deleted rows and new rows follow `warn`, `error` and `ok`, which you can override; the web has no separate keys for `modified_row`, `new_row` or `deleted_row`.
 - `[web] font_size` and `[web] line_height` set the page font size and line height.

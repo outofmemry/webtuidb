@@ -134,3 +134,25 @@ func TestM7SettingsOpensTheConfigInTheEditor(t *testing.T) {
 		t.Fatal("the config folder is created for the editor")
 	}
 }
+
+// The theme browser lists the themes beside a workspace drawn in the theme under the cursor; the app keeps its own
+// theme until Settings is saved, and Enter makes the theme a pending change.
+func TestThemeBrowserPreviews(t *testing.T) {
+	h := newHarness(t, nil)
+	h.a.d.CfgPath = filepath.Join(t.TempDir(), "config.toml")
+	before := h.a.th.pal["window_bg"]
+	h.a.run("settings")
+	h.want("Settings")
+	h.press("/")
+	h.typeText("theme.name")
+	h.press("enter")
+	h.press("enter") // opens the theme browser
+	h.typeText("Catppuccin Latte")
+	h.want("Preview: Catppuccin Latte")
+	h.want("SELECT")
+	if got := h.a.th.pal["window_bg"]; got != before {
+		t.Fatalf("the app changed theme to %s while browsing", got)
+	}
+	h.press("enter")
+	h.want("1 unsaved")
+}

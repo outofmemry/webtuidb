@@ -26,7 +26,13 @@ func (a *App) cfgPath() string {
 
 // editorCommand is $VISUAL or $EDITOR (vi when neither is set) opening path.
 func editorCommand(path string) *exec.Cmd {
-	ed := strings.Fields(orDefault(os.Getenv("VISUAL"), orDefault(os.Getenv("EDITOR"), "vi")))
+	ed := strings.Fields(os.Getenv("VISUAL"))
+	if len(ed) == 0 { // unset or only spaces
+		ed = strings.Fields(os.Getenv("EDITOR"))
+	}
+	if len(ed) == 0 {
+		ed = []string{"vi"}
+	}
 	return exec.Command(ed[0], append(ed[1:], path)...)
 }
 
@@ -195,6 +201,9 @@ func (s *settingsDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			delete(s.pending, r[s.sel].f.Key)
 		}
 	case "e":
+		if len(s.pending) > 0 { // saving them later would overwrite what is edited by hand now
+			return s, s.a.say("save (s) or discard the %s first, then edit the file", plural(len(s.pending), "unsaved change"))
+		}
 		return s, s.a.settingsEditor()
 	case "enter", "space":
 		rows := s.rows()
@@ -225,14 +234,19 @@ func (s *settingsDlg) edit(f *config.Field) tea.Cmd {
 		set(strconv.FormatBool(s.value(f) != "true"))
 	case "enum":
 		var items []pickItem
-		for _, e := range f.Enum {
+		sel := 0
+		for i, e := range f.Enum {
 			mark := ""
 			if e == s.value(f) {
-				mark = "current"
+				mark, sel = "current", i
 			}
 			items = append(items, pickItem{Label: e, Detail: mark, Value: e})
 		}
-		s.a.push(&pickerDlg{title: f.Key, items: items, filter: true, onPick: func(it pickItem, _ bool) tea.Cmd {
+		if f.Key == "theme.name" { // the theme browser: the list, and a workspace drawn in the theme under the cursor
+			s.a.push(newThemeDlg(f.Enum, s.value(f), s.a.d.Cfg.Theme, set))
+			return nil
+		}
+		s.a.push(&pickerDlg{title: f.Key, items: items, filter: true, sel: sel, onPick: func(it pickItem, _ bool) tea.Cmd {
 			set(it.Value.(string))
 			return nil
 		}})
@@ -260,7 +274,7 @@ func (s *settingsDlg) guardComments(do func() tea.Cmd) tea.Cmd {
 		return do()
 	}
 	s.a.push(&confirmDlg{title: "Saving drops the comments in config.toml", yes: "Save anyway", danger: true,
-		lines: []string{"The form rewrites the file and does not keep comments.", "Press n, then e to edit the file by hand in $EDITOR instead: that keeps them."},
+		lines: []string{"The form rewrites the file and does not keep comments.", "Press n, discard these changes (r or Esc), then e to edit the file by hand in $EDITOR instead: that keeps them."},
 		onYes: do})
 	return nil
 }
@@ -280,6 +294,9 @@ func (s *settingsDlg) save() tea.Cmd {
 	note, err := s.a.reloadConfig()
 	if err != nil {
 		s.msg, s.msgErr = "saved, but reloading failed: "+err.Error(), true
+		if cfg, lerr := config.Load(s.a.cfgPath()); lerr == nil { // show what the file now holds, not the pre-save values
+			s.fields = config.Schema(cfg)
+		}
 		return nil
 	}
 	s.fields = config.Schema(s.a.d.Cfg)

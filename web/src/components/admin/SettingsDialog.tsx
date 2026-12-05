@@ -6,6 +6,7 @@ import { ApiError, api, type Meta } from '../../utils/api'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { copyText } from '../../utils/copy'
+import { ThemeDialog } from './ThemeDialog'
 
 // The Go struct has no json tags yet, so both spellings are read.
 type Field = { Key: string; Type: string; Enum?: string[]; Doc?: string; Value: string; Section: string; ReadOnly?: boolean }
@@ -82,16 +83,19 @@ export function SettingsDialog({ onClose, notify }: { onClose: () => void; notif
 
 function FieldRow({ f, value, bad, onChange }: { f: Field; value: string; bad: string; onChange: (v: string) => void }) {
   const id = 'set-' + f.Key
+  const [browse, setBrowse] = useState(false)
   return (
     <>
       <label htmlFor={id} className="text-ink-2 font-mono text-[12px] pt-1 wrap-anywhere">{f.Key.split('.').slice(1).join('.') || f.Key}</label>
       <div className="min-w-0">
         {f.ReadOnly ? <input id={id} className="w-full font-mono" type="text" value={value} readOnly aria-readonly title="Set in the config file; the web UI does not write paths" />
           : f.Type === 'bool' ? <input id={id} type="checkbox" checked={value === 'true'} onChange={(e) => onChange(e.target.checked ? 'true' : 'false')} aria-invalid={!!bad} />
+          : f.Key === 'theme.name' ? <button id={id} type="button" className="w-full flex items-center justify-between gap-2 px-2" aria-haspopup="dialog" onClick={() => setBrowse(true)}><span className="truncate">{value}</span><span className="text-ink-3">Browse…</span></button>
           : f.Type === 'enum' ? <Select id={id} className="w-full" aria-label={f.Key} value={value} onChange={onChange} options={f.Enum ?? []} />
             : <input id={id} className="w-full font-mono" type={f.Type === 'int' ? 'number' : 'text'} value={value} placeholder={f.Type === 'list' ? 'comma separated' : undefined} aria-invalid={!!bad} aria-describedby={bad ? id + '-e' : undefined} onChange={(e) => onChange(e.target.value)} />}
         {bad && <div id={id + '-e'} className="text-del text-[12px] mt-0.5">{bad}</div>}
         {f.Doc && <div className="text-ink-3 text-[11.5px] mt-0.5 font-sans">{f.Doc}</div>}
+        {browse && <ThemeDialog names={f.Enum ?? []} value={value} onPick={onChange} onClose={() => setBrowse(false)} />}
       </div>
     </>
   )

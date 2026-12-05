@@ -553,6 +553,7 @@ type pickerDlg struct {
 	empty   string
 	keys    map[string]func(it pickItem, ok bool) tea.Cmd // extra keys on the selected row (ok: there is one)
 	onClose func()                                        // Esc, for dialogs that own a background job
+	onMove  func(it pickItem)                             // the selected row changed (the theme picker previews it)
 }
 
 func (p *pickerDlg) shown() []pickItem {
@@ -622,6 +623,9 @@ func (p *pickerDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 				p.refresh()
 			}
 		}
+	}
+	if items = p.shown(); p.onMove != nil && len(items) > 0 {
+		p.onMove(items[clamp(p.sel, 0, len(items)-1)])
 	}
 	return p, nil
 }

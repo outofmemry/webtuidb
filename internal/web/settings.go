@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -10,6 +11,15 @@ import (
 
 	"github.com/BurntSushi/toml"
 )
+
+// themePreview is GET /theme?name=: a theme as the browser applies it, for the live preview in settings.
+func (s *Server) themePreview(r *http.Request) (any, error) {
+	name := r.URL.Query().Get("name")
+	if !slices.Contains(config.AllThemes(), name) {
+		return nil, &apiErr{Code: http.StatusNotFound, Msg: fmt.Sprintf("no theme named %q", name)}
+	}
+	return webTheme(config.PreviewTheme(s.cfg().Theme, name)), nil
+}
 
 func (s *Server) settingsSchema(r *http.Request) (any, error) {
 	return map[string]any{"fields": schemaFields(s.cfg()), "path": s.configPath()}, nil
