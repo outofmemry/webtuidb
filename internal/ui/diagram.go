@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,16 +21,16 @@ import (
 func (w *Workspace) diagramAction(focus string) tea.Cmd { return w.diagramFor(w.sb.schema, focus) }
 
 func (w *Workspace) showDiagram(tbls []diagram.Table, schema, focus string, schemas []string) {
-	sortBy, filter := "name", focus
+	sortBy, filter, detail := "name", focus, diagram.Full
 	cl := diagram.Cluster(tbls)
 	byName := map[string]int{}
 	for _, t := range tbls {
 		byName[t.Ref.Name] = cl[t.Ref.Schema+"."+t.Ref.Name]
 	}
 	colors := w.diagramColors() // "schema.table" -> ANSI code
-	d := &paneDlg{hint: "↑↓←→: scroll  s: sort  /: filter  e: edit table  n: new table  a: add FK  x: delete table  S: schema  y: copy column  c: colour  Esc: close"}
+	d := &paneDlg{hint: "↑↓←→: scroll  +/-: zoom  0: full  s: sort  /: filter  e: edit table  n: new table  a: add FK  x: delete table  S: schema  y: copy column  c: colour  Esc: close"}
 	retitle := func() {
-		d.title = fmt.Sprintf("ER diagram · %s · %d tables · sort: %s", orDefault(schema, w.sess.CurrentDatabase()), len(tbls), sortBy)
+		d.title = fmt.Sprintf("ER diagram · %s · %d tables · sort: %s · zoom: %s", orDefault(schema, w.sess.CurrentDatabase()), len(tbls), sortBy, zoomNames[detail])
 		if filter != "" {
 			d.title += " · filter: " + filter
 		}
@@ -42,7 +43,10 @@ func (w *Workspace) showDiagram(tbls []diagram.Table, schema, focus string, sche
 				ov[t.Ref.Name] = c
 			}
 		}
-		lines := colorHeaders(diagram.Render(tbls, max(40, W), sortBy, filter), byName, ov)
+		lines := colorHeaders(diagram.Canvas(tbls, max(40, W), sortBy, filter, detail, true), byName, ov)
+		for i, l := range lines { // the canvas dots are drawn faint
+			lines[i] = dotRun.ReplaceAllStringFunc(l, func(m string) string { return th.Dim.Faint(true).Render(m) })
+		}
 		if focus != "" { // centre the focused table once: its box is the first one naming it
 			for i, l := range lines {
 				if strings.Contains(ansi.Strip(l), "| "+focus+" ") {
@@ -61,7 +65,14 @@ func (w *Workspace) showDiagram(tbls []diagram.Table, schema, focus string, sche
 	switchSchema := handover(func() tea.Cmd {
 		return w.diagramSchemaPicker(schemas, schema, func(s string) tea.Cmd { return w.diagramFor(s, "") })
 	})
+	zoom := func(f func(diagram.Detail) diagram.Detail) func() tea.Cmd { // a terminal cannot scale text: zooming out shows less of each table
+		return func() tea.Cmd { detail, d.top, d.left = f(detail), 0, 0; retitle(); return nil }
+	}
+	zoomIn := zoom(func(x diagram.Detail) diagram.Detail { return min(diagram.Full, x+1) })
 	d.keys = map[string]func() tea.Cmd{
+		"+": zoomIn, "=": zoomIn,
+		"-": zoom(func(x diagram.Detail) diagram.Detail { return max(diagram.Names, x-1) }),
+		"0": zoom(func(diagram.Detail) diagram.Detail { return diagram.Full }),
 		"s": func() tea.Cmd {
 			sortBy = map[string]string{"name": "columns", "columns": "name"}[sortBy]
 			retitle()
@@ -97,6 +108,12 @@ func (w *Workspace) showDiagram(tbls []diagram.Table, schema, focus string, sche
 	}
 	w.a.push(d)
 }
+
+// zoomNames name the diagram's zoom levels in its title.
+var zoomNames = map[diagram.Detail]string{diagram.Names: "tables", diagram.Keys: "keys", diagram.Full: "full"}
+
+// dotRun is a stretch of the dotted canvas between boxes.
+var dotRun = regexp.MustCompile(`·[· ]*`)
 
 // diagramPalette are the colours `c` offers: name -> ANSI 256 code. "default" (the FK-cluster colour) clears the override.
 var diagramPalette = []struct{ Name, Code string }{
@@ -390,7 +407,7 @@ func (w *Workspace) diagramCopyColumn(tbls []diagram.Table) tea.Cmd {
 	var items []pickItem
 	for _, t := range tbls {
 		for _, c := range t.Columns {
-			items = append(items, pickItem{Label: t.Ref.Name + "." + c.Name, Detail: c.Type, Value: c.Name})
+			items = append(items, pickItem{Label: t.Ref.Name + "." + c.Name, Detail: c.Type, Value: t.Ref.Name + "." + c.Name}) // what the label shows
 		}
 	}
 	w.a.push(&pickerDlg{title: "Copy column name", filter: true, items: items, onPick: func(it pickItem, _ bool) tea.Cmd {

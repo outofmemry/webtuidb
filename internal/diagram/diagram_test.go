@@ -111,3 +111,27 @@ func TestWithFKSkipsDuplicates(t *testing.T) { // P2-58
 		t.Error("a different FK must be added")
 	}
 }
+
+func TestCanvasZoomAndDots(t *testing.T) {
+	ts := []Table{tbl("a", "b"), tbl("b", "")}
+	names := Canvas(ts, 60, "name", "", Names, false)
+	if strings.Contains(names, "pk id") || strings.Contains(names, "->") || !strings.Contains(names, "| a |") {
+		t.Errorf("names only:\n%s", names)
+	}
+	keys := Canvas(ts, 60, "name", "", Keys, false)
+	if !strings.Contains(keys, "pk id") || !strings.Contains(keys, "-> b (r_id)") || strings.Contains(keys, "pk id int") {
+		t.Errorf("keys:\n%s", keys)
+	}
+	dotted := Canvas(ts, 60, "name", "", Full, true)
+	for _, l := range strings.Split(dotted, "\n") {
+		if runewidth.StringWidth(l) > 60 {
+			t.Errorf("line wider than the canvas: %q", l)
+		}
+	}
+	if !strings.HasSuffix(strings.Split(dotted, "\n")[0], "·") || !strings.Contains(dotted, "| a ") {
+		t.Errorf("dotted canvas:\n%s", dotted)
+	}
+	if Render(ts, 60, "name", "") != Canvas(ts, 60, "name", "", Full, false) {
+		t.Error("Render is the full, blank canvas")
+	}
+}

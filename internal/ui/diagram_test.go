@@ -95,3 +95,33 @@ func TestM8DiagramFocusesTheTable(t *testing.T) {
 	h.want("ER diagram")
 	h.want("filter: customers")
 }
+
+func TestDiagramZoomAndDots(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connect()
+	h.press("m")
+	h.pickLabel("Diagram")
+	h.want("zoom: full")
+	h.want("·") // the dotted canvas
+	h.press("-")
+	h.want("zoom: keys")
+	h.press("-")
+	h.want("zoom: tables")
+	h.wantNot("pk id")
+	h.press("-") // the furthest out stays there
+	h.want("zoom: tables")
+	h.press("0")
+	h.want("zoom: full")
+}
+
+func TestSidebarMarksTheOpenTable(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connect()
+	h.openCustomers()
+	h.want("▎")
+	for _, l := range strings.Split(h.screen(), "\n") {
+		if strings.Contains(l, "▎") && !strings.Contains(l, "customers") {
+			t.Errorf("the open mark is on another row: %q", l)
+		}
+	}
+}

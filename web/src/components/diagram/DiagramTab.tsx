@@ -37,7 +37,7 @@ export function DiagramTab({ sid, info, focus, onStructure, onPlan }: { sid: str
       </div>
       {q.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading…</div>}
       {q.error && <div className="p-2.5 text-[12.5px] text-del">{q.error.message}</div>}
-      {!list && q.data && <DiagramCanvas key={q.dataUpdatedAt} tables={q.data.tables} storageKey={`${info.name}/${info.database}/${shownSchema}`} colors={colors} onColor={setColour} onNote={setNote} onDelete={(t) => dropTable(sid, t.ref, onPlan, setNote)} query={filter} centerOn={focus ? focus.Schema + '.' + focus.Name : undefined} canLink={info.caps.ForeignKeys} onStructure={onStructure} onLink={(from, col, to) => setLink({ from, col, to })} />}
+      {!list && q.data && <DiagramCanvas key={`${info.name}/${info.database}/${shownSchema}`} tables={q.data.tables} storageKey={`${info.name}/${info.database}/${shownSchema}`} colors={colors} onColor={setColour} onNote={setNote} onDelete={(t) => dropTable(sid, t.ref, onPlan, setNote)} query={filter} centerOn={focus ? focus.Schema + '.' + focus.Name : undefined} canLink={info.caps.ForeignKeys} onStructure={onStructure} onLink={(from, col, to) => setLink({ from, col, to })} />}
       {link && <FkDialog sid={sid} {...link} onPlan={onPlan} onClose={() => setLink(null)} />}
       {list && <div className="flex-1 min-h-0 overflow-auto p-3 grid gap-3 content-start grid-cols-[repeat(auto-fill,minmax(230px,1fr))] font-mono text-[12px]">
         {tables.map((t) => {

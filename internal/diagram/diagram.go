@@ -107,7 +107,17 @@ func Cluster(tables []Table) map[string]int {
 	return out
 }
 
-func box(t Table) []string {
+// Detail is how much of a table a box shows: the terminal's zoom (a terminal cannot scale text, so zooming out
+// shows less of each table instead).
+type Detail int
+
+const (
+	Names Detail = iota // the table name only
+	Keys                // the name, the key columns and the references
+	Full                // every column with its type
+)
+
+func box(t Table, detail Detail) []string {
 	fkCols := map[string]bool{}
 	var refs []string
 	for _, fk := range t.FKs {
@@ -124,9 +134,16 @@ func box(t Table) []string {
 		} else if fkCols[c.Name] || c.FK != nil {
 			m = "fk"
 		}
-		body = append(body, m+" "+c.Name+" "+c.Type)
+		switch {
+		case detail == Full:
+			body = append(body, m+" "+c.Name+" "+c.Type)
+		case detail == Keys && m != "  ":
+			body = append(body, m+" "+c.Name)
+		}
 	}
-	body = append(body, refs...)
+	if detail != Names {
+		body = append(body, refs...)
+	}
 	for i := range body {
 		body[i] = strings.Map(func(r rune) rune { // ESC/OSC/newline in a name must not reach the terminal
 			if unicode.IsControl(r) {
@@ -142,6 +159,9 @@ func box(t Table) []string {
 	pad := func(l string) string { return "| " + l + strings.Repeat(" ", w-runewidth.StringWidth(l)) + " |" }
 	bar := "+" + strings.Repeat("-", w+2) + "+"
 	out := []string{bar, pad(body[0]), bar}
+	if len(body) == 1 {
+		return out
+	}
 	for _, l := range body[1:] {
 		out = append(out, pad(l))
 	}
@@ -151,6 +171,15 @@ func box(t Table) []string {
 // Render lays the tables out as text boxes, left to right, wrapping at width columns.
 // sort is "name" or "columns" (count desc); filter keeps matching tables plus direct FK neighbours.
 func Render(tables []Table, width int, sortBy, filter string) string {
+	return Canvas(tables, width, sortBy, filter, Full, false)
+}
+
+// Dot is the mark of the dotted canvas: every 4th column of every 2nd line, which is about square in a terminal cell.
+const Dot = '·'
+
+// Canvas is Render with the detail level, and with dots set false the space around the boxes is blank; set true it
+// is a dotted canvas width columns wide (the blank line between two rows of boxes holds only dots).
+func Canvas(tables []Table, width int, sortBy, filter string, detail Detail, dots bool) string {
 	keep := tables
 	if f := strings.ToLower(filter); f != "" {
 		hit := map[string]bool{}
@@ -192,6 +221,20 @@ func Render(tables []Table, width int, sortBy, filter string) string {
 	var out []string
 	var row [][]string
 	used := 0
+	gap := func(x, n int) string { // n cells of canvas starting at column x of line len(out)
+		if !dots {
+			return strings.Repeat(" ", max(0, n))
+		}
+		var g strings.Builder
+		for c := x; c < x+n; c++ {
+			if len(out)%2 == 0 && c%4 == 0 {
+				g.WriteRune(Dot)
+			} else {
+				g.WriteByte(' ')
+			}
+		}
+		return g.String()
+	}
 	flush := func() {
 		h := 0
 		for _, b := range row {
@@ -199,21 +242,27 @@ func Render(tables []Table, width int, sortBy, filter string) string {
 		}
 		for i := 0; i < h; i++ {
 			var l strings.Builder
+			x := 0
 			for _, b := range row {
+				bw := runewidth.StringWidth(b[0])
 				if i < len(b) {
 					l.WriteString(b[i])
 				} else {
-					l.WriteString(strings.Repeat(" ", runewidth.StringWidth(b[0])))
+					l.WriteString(gap(x, bw))
 				}
-				l.WriteString("  ")
+				l.WriteString(gap(x+bw, 2))
+				x += bw + 2
+			}
+			if dots {
+				l.WriteString(gap(x, width-x))
 			}
 			out = append(out, strings.TrimRight(l.String(), " "))
 		}
-		out = append(out, "")
+		out = append(out, strings.TrimRight(gap(0, width), " "))
 		row, used = nil, 0
 	}
 	for _, t := range keep {
-		b := box(t)
+		b := box(t, detail)
 		w := runewidth.StringWidth(b[0]) + 2
 		if len(row) > 0 && used+w > width {
 			flush()

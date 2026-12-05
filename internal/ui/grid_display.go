@@ -27,7 +27,7 @@ func colorHeaders(text string, byName map[string]int, override ...map[string]str
 	lines := strings.Split(text, "\n")
 	start, hdr := true, -1
 	for i, l := range lines {
-		if l == "" {
+		if strings.Trim(l, " ·") == "" { // the blank line between rows of boxes, or one of dots on the dotted canvas
 			start = true
 			continue
 		}
@@ -255,8 +255,7 @@ func compareCells(a, b any) int {
 				return -1
 			case fa > fb:
 				return 1
-			}
-			return 0
+			} // equal numbers ("001", "1") still order by their text below, not fold together
 		}
 	}
 	return strings.Compare(strings.ToLower(sa), strings.ToLower(sb))

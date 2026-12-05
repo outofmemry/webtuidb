@@ -19,6 +19,8 @@ export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string;
   } })
   const first = to.columns.find((c) => c.pk)?.name ?? to.columns.find((c) => c.name === col)?.name ?? to.columns[0]?.name ?? ''
   const [pairs, setPairs] = useState<[string, string][]>([[col, first]])
+  // the next pair references the next key column of the target (a composite key in order), then any column not used yet
+  const nextRef = () => { const free = (n: string) => !pairs.some((p) => p[1] === n); return to.columns.find((c) => c.pk && free(c.name))?.name ?? to.columns.find((c) => free(c.name))?.name ?? to.columns[0]?.name ?? '' }
   const [name, setName] = useState(`fk_${from.ref.Name}_${col}`), [onDelete, setDel] = useState('NO ACTION'), [onUpdate, setUpd] = useState('NO ACTION')
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const setPair = (i: number, k: 0 | 1, v: string) => setPairs(pairs.map((p, j) => (j === i ? (k ? [p[0], v] : [v, p[1]]) : p) as [string, string]))
@@ -46,7 +48,7 @@ export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string;
             <Select aria-label={`Referenced column ${i + 1}`} value={p[1]} onChange={(v) => setPair(i, 1, v)} options={theirs} />
             {pairs.length > 1 && <button type="button" className="btn-ghost" aria-label={`Remove pair ${i + 1}`} onClick={() => setPairs(pairs.filter((_, j) => j !== i))}>Remove</button>}
           </div>))}
-        <button type="button" onClick={() => setPairs([...pairs, [mine.find((m) => !pairs.some((p) => p[0] === m)) ?? mine[0], theirs[0] ?? ''] ])}>Add column pair</button>
+        <button type="button" onClick={() => setPairs([...pairs, [mine.find((m) => !pairs.some((p) => p[0] === m)) ?? mine[0], nextRef()]])}>Add column pair</button>
         <div className={ROW}><label className="w-28 text-ink-2" htmlFor="fk-name">Name</label><input id="fk-name" className="flex-1 min-w-0" value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className={ROW}><label className="w-28 text-ink-2">On update</label><Select aria-label="On update" value={onUpdate} onChange={setUpd} options={FK_ACTIONS} /></div>
         <div className={ROW}><label className="w-28 text-ink-2">On delete</label><Select aria-label="On delete" value={onDelete} onChange={setDel} options={FK_ACTIONS} /></div>

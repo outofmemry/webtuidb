@@ -37,11 +37,13 @@ Long names are cut with `…` in the web boxes (the full name is in the list vie
 
 ## Terminal keys
 
-The diagram is a scrollable view over the workspace.
+The diagram is a scrollable view over the workspace, drawn on a dotted canvas. Scrolling stops at the last box.
 
 | Key | Does |
 | --- | --- |
 | {{< key "↑" >}} {{< key "↓" >}} {{< key "←" >}} {{< key "→" >}} | scroll |
+| {{< key "+" >}} {{< key "-" >}} | zoom in, zoom out. A terminal cannot scale text, so zooming out shows less of each table: **full** (every column and its type), **keys** (key columns and references), **tables** (names only) |
+| {{< key "0" >}} | back to full |
 | {{< key "s" >}} | sort by name, or by column count (most columns first); press again to switch back |
 | {{< key "/" >}} | filter: **Name contains** (empty = all). The matching tables *and their direct foreign-key neighbours* stay |
 | {{< key "e" >}} | pick a table and open its structure editor (add a column, a foreign key, drop …) |
@@ -54,16 +56,17 @@ The diagram is a scrollable view over the workspace.
 | {{< key "Esc" >}} | close |
 
 The title shows the schema, the number of tables, the sort and the filter:
-`ER diagram · public · 10 tables · sort: name · filter: orders`.
+`ER diagram · public · 10 tables · sort: name · zoom: full · filter: orders`.
 
 ## Web canvas
 
 | Do | How |
 | --- | --- |
-| Pan | drag the background |
-| Zoom | the mouse wheel (around the pointer), or **+** / **−** at the bottom right (20 % to 250 %) |
+| Pan | drag the background, or scroll (two fingers on a trackpad; Shift+wheel goes sideways). Panning stops at the tables' edges |
+| Zoom | pinch, or Ctrl/Cmd+wheel (around the pointer); **−** and **+** at the bottom right; or {{< key "+" >}} / {{< key "-" >}} with the canvas focused. 20 % to 250 % |
+| Back to 100 % | the percentage between **−** and **+**, or {{< key "0" >}} |
 | Fit everything | **Fit** |
-| Move a table | drag its header |
+| Move a table | drag its header; it stays on the visible canvas, so zoom out for more room |
 | Forget the arrangement | **Reset layout** (lays the tables out again and fits) |
 | Open a table's structure | **Open** in its header, or right-click → **Open structure** |
 | Add a foreign key | drag from the dot at the end of a column onto another table (shown only when the engine has foreign keys) |
