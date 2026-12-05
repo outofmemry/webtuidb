@@ -73,6 +73,7 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
   const text = await res.text() // an aborted or truncated body throws here instead of becoming {}
   let data: any = {}
   if (text) { try { data = JSON.parse(text) } catch (e) { if (res.ok) throw e } }
+  if (res.status === 423) window.dispatchEvent(new Event('webtuidb:lock')) // the server is locked (another tab, or a restart): show the lock (Lock.tsx LOCK_EVENT)
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data)
   return data as T
 }
@@ -171,7 +172,7 @@ export type SessionInfo = {
 }
 export type ObjRef = { Schema: string; Name: string; Kind: string }
 export type DbObject = ObjRef & { Detail: string }
-export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { RefSchema: string; RefTable: string; RefColumns: string[] } | null }
+export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
@@ -192,7 +193,7 @@ export type Meta = {
   keymap: import('./keys').Keymap
   fileBased?: string[]; queriesDir?: string; tags?: { name: string; color: string }[]
   mcp?: { enabled: boolean; listen: string; tls: boolean }; export?: { filename: string }; ai?: { provider: string; model: string; providers?: string[] }; csvWarning?: string
-  login?: boolean
+  login?: boolean; secure?: boolean
   pluginConflicts?: string[]
   menus?: Record<string, MenuItem[]>
 }
@@ -244,7 +245,7 @@ export type PanelOut = { title: string; kind: string; number?: string; error?: s
 export type ItemGroup = { name: string; items: string[] }
 export type PluginInfo = { name: string; contexts: string[]; output: string; error: string; key?: string; js?: boolean }
 export type PluginEffect = { Kind: 'copy' | 'open' | 'notify' | 'sql'; Text: string; Ref?: ObjRef }
-export type ChatMessage = { Role: string; Content: string; At?: string }
+export type ChatMessage = { Role: string; Content: string; At?: string; blocks?: { sql: string; readOnly: boolean }[] } // blocks: sent by GET only
 export type Chat = { ID: string; Title: string; Created?: string; Updated?: string; Messages: ChatMessage[] }
 export type ChatSummary = { ID: string; Title: string; Updated: string; Count: number }
 export type MenuItem = { label: string; action: string; when?: string; ui?: string; why?: string }

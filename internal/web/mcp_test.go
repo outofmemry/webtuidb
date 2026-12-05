@@ -28,7 +28,10 @@ func TestMcpApprovalRoundTrip(t *testing.T) {
 	if id == "" {
 		t.Fatal("approval never listed")
 	}
-	e.ok("POST", "/api/mcp/approvals/"+id, map[string]any{"Approve": true})
+	if code, _ := e.call("POST", "/api/mcp/approvals/"+id, map[string]any{"Approve": true}, "tok"); code != 409 {
+		t.Fatalf("an approval that does not name the statement is refused (P1-049): %d", code)
+	}
+	e.ok("POST", "/api/mcp/approvals/"+id, map[string]any{"Approve": true, "Token": "t", "SQL": "DELETE FROM x"})
 	if !<-got {
 		t.Fatal("approver should return true")
 	}

@@ -87,10 +87,13 @@ func TestConnectionsReloadAndSources(t *testing.T) {
 
 func TestConnectionsExportImport(t *testing.T) {
 	e := newEnv(t, "")
-	if code, _ := e.call("GET", "/api/connections/export?passwords=1", nil, "tok"); code != 400 {
+	if code, _ := e.call("GET", "/api/connections/export?passphrase=x", nil, "tok"); code == 200 {
+		t.Fatal("the passphrase is never taken from the URL (P1-039)")
+	}
+	if code, _ := e.call("POST", "/api/connections/export", map[string]any{"passwords": true}, "tok"); code != 400 {
 		t.Fatalf("passwords need a passphrase: %d", code)
 	}
-	r := e.raw("GET", "/api/connections/export?passphrase=s3cret&passwords=1", nil, nil)
+	r := e.raw("POST", "/api/connections/export", strings.NewReader(`{"passphrase":"s3cret","passwords":true}`), nil)
 	b, _ := io.ReadAll(r.Body)
 	if r.StatusCode != 200 || strings.Contains(string(b), "pw") || !strings.HasPrefix(string(b), "WTDB1") {
 		t.Fatalf("export: %d %q", r.StatusCode, b)
@@ -104,7 +107,7 @@ func TestConnectionsExportImport(t *testing.T) {
 	}
 	// a file with a new name is added and saved
 	e.s.o.Conns[0].Name = "c9"
-	b2 := e.raw("GET", "/api/connections/export?passphrase=s3cret", nil, nil)
+	b2 := e.raw("POST", "/api/connections/export", strings.NewReader(`{"passphrase":"s3cret"}`), nil)
 	nb, _ := io.ReadAll(b2.Body)
 	e.s.o.Conns[0].Name = "c1"
 	out = e.ok("POST", "/api/connections/import", map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(nb), "passphrase": "s3cret"})

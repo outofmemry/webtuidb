@@ -40,7 +40,7 @@ func TestBoardsPluginsMCP(t *testing.T) {
 	pd := filepath.Join(cfgDir, "webtuidb", "plugins")
 	os.MkdirAll(pd, 0o755)
 	os.WriteFile(filepath.Join(pd, "echo.toml"), []byte("name = \"echo\"\ncommand = \"echo\"\nargs = [\"hi\"]\ncontexts = [\"editor\"]\n"), 0o644)
-	pr := e.ok("POST", "/api/sessions/"+id+"/plugins/run", map[string]any{"Name": "echo"})
+	pr := e.ok("POST", "/api/sessions/"+id+"/plugins/run", map[string]any{"Name": "echo", "Context": "editor"})
 	if strings.TrimSpace(pr["text"].(string)) != "hi" || pr["output"] != "text" {
 		t.Fatalf("plugin: %v", pr)
 	}

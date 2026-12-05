@@ -9,7 +9,9 @@ import (
 
 // reveal opens the folder of a file on the machine running webtuidb; a remote browser gets a 403 and offers the download.
 func (s *Server) reveal(r *http.Request) (any, error) {
-	if !loopback(r.RemoteAddr) {
+	// a proxy in front makes every peer look local: a forwarded request, or a server listening beyond loopback, is remote
+	proxied := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != ""
+	if !loopback(r.RemoteAddr) || proxied || (s.o.Listen != "" && !loopback(s.o.Listen)) {
 		return nil, &apiErr{Code: http.StatusForbidden, Msg: "reveal works only on the machine running webtuidb"}
 	}
 	var in struct{ Path string }
@@ -19,6 +21,9 @@ func (s *Server) reveal(r *http.Request) (any, error) {
 	if !filepath.IsAbs(in.Path) {
 		return nil, bad("an absolute path is required")
 	}
+	if !s.revealable(filepath.Clean(in.Path)) { // not an open-anything primitive: only files this app made or keeps
+		return nil, &apiErr{Code: http.StatusForbidden, Msg: "only saved queries and backup files can be revealed"}
+	}
 	if _, err := os.Stat(in.Path); err != nil {
 		return nil, bad("%v", err)
 	}
@@ -26,4 +31,27 @@ func (s *Server) reveal(r *http.Request) (any, error) {
 		return nil, bad("%v", err)
 	}
 	return nil, nil
+}
+
+// revealable: p is a saved query (main or shared folder) or the file of a finished backup job.
+func (s *Server) revealable(p string) bool {
+	if s.o.Queries != nil && s.o.Queries.Owns(p) {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ss := range s.sessions {
+		ss.mu.Lock()
+		for _, j := range ss.jobs {
+			j.mu.Lock()
+			ok := j.path != "" && filepath.Clean(j.path) == p
+			j.mu.Unlock()
+			if ok {
+				ss.mu.Unlock()
+				return true
+			}
+		}
+		ss.mu.Unlock()
+	}
+	return false
 }

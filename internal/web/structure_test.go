@@ -2,6 +2,7 @@ package web
 
 import (
 	"testing"
+	"webtuidb/internal/db"
 )
 
 func TestAlterColumnPlansARename(t *testing.T) {
@@ -46,5 +47,23 @@ func TestStructurePlanUsesLiveDefinition(t *testing.T) {
 	}
 	if code, _ := e.call("POST", p+"/structure/plan", map[string]any{"new": map[string]any{"Name": "n", "Columns": []map[string]any{{"Name": "a", "Type": "int); DROP TABLE x;--"}}}}, "tok"); code != 400 {
 		t.Fatalf("bad type: %d", code)
+	}
+}
+
+// P1-044/045/046: client-written defaults, FK actions and index expressions cannot carry a second statement.
+func TestCheckTableDefRefusesInjection(t *testing.T) {
+	ok := &db.TableDef{Name: "t", Columns: []db.Column{{Name: "a", Type: "text", Default: "'x;y'"}}}
+	if err := checkTableDef(ok); err != nil {
+		t.Fatalf("a ; in a string literal is data: %v", err)
+	}
+	for _, d := range []*db.TableDef{
+		{Name: "t", Columns: []db.Column{{Name: "a", Type: "int); DROP TABLE u; --"}}},
+		{Name: "t", Columns: []db.Column{{Name: "a", Type: "int", Default: "0; DROP TABLE u"}}},
+		{Name: "t", Columns: []db.Column{{Name: "a", Type: "int"}}, ForeignKeys: []db.ForeignKey{{OnDelete: "CASCADE; DROP TABLE u; --"}}},
+		{Name: "t", Columns: []db.Column{{Name: "a", Type: "int"}}, Indexes: []db.Index{{Name: "i", Columns: []string{"a); DROP TABLE u; --"}}}},
+	} {
+		if checkTableDef(d) == nil {
+			t.Errorf("accepted %+v", d)
+		}
 	}
 }

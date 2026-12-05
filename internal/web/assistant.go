@@ -25,6 +25,11 @@ func (s *Server) assistant(ss *session, r *http.Request) (any, error) {
 	if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "user" {
 		return nil, bad("the last message must be from the user")
 	}
+	for _, m := range req.Messages { // the system prompt is the server's alone: a client "system" message would override it
+		if m.Role != "user" && m.Role != "assistant" {
+			return nil, bad("message roles must be user or assistant, not %q", m.Role)
+		}
+	}
 	cfg, err := config.AIFor(s.o.Cfg.AI, req.Provider)
 	if err != nil {
 		return nil, bad("%v", err)
@@ -62,16 +67,21 @@ func (s *Server) assistant(ss *session, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	dialect := sess.Caps().Dialect
-	type block struct {
-		SQL      string `json:"sql"`
-		ReadOnly bool   `json:"readOnly"`
-	}
-	blocks := []block{}
+	return map[string]any{"reply": reply, "blocks": sqlBlocks(sess.Caps().Dialect, reply)}, nil
+}
+
+type sqlBlock struct {
+	SQL      string `json:"sql"`
+	ReadOnly bool   `json:"readOnly"`
+}
+
+// sqlBlocks: the SQL blocks of a reply, each marked read-only or not, for the Run button's confirmation.
+func sqlBlocks(dialect, reply string) []sqlBlock {
+	blocks := []sqlBlock{}
 	for _, b := range ai.SQLBlocks(reply) {
-		blocks = append(blocks, block{b, db.IsReadOnly(dialect, b)})
+		blocks = append(blocks, sqlBlock{b, db.IsReadOnly(dialect, b)})
 	}
-	return map[string]any{"reply": reply, "blocks": blocks}, nil
+	return blocks
 }
 
 // assistantModels asks the configured provider which models it offers (OpenAI-compatible GET /models,

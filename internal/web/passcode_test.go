@@ -74,3 +74,18 @@ func TestPasscodeCheck(t *testing.T) {
 		t.Fatal("no delay after 3 failures")
 	}
 }
+
+// P1-033: while locked the token reaches only the lock screen's calls; the passcode opens the rest, lock closes it.
+func TestPasscodeLocksTheAPI(t *testing.T) {
+	h, _ := config.HashPasscode("1234")
+	e := newEnvCfg(t, "", func(c *config.Config) { c.Security.Passcode = h })
+	if code, _ := e.call("GET", "/api/connections", nil, "tok"); code != 423 {
+		t.Fatalf("locked: %d", code)
+	}
+	e.ok("POST", "/api/passcode/check", map[string]any{"passcode": "1234"})
+	e.ok("GET", "/api/connections", nil)
+	e.ok("POST", "/api/passcode/lock", nil)
+	if code, _ := e.call("GET", "/api/connections", nil, "tok"); code != 423 {
+		t.Fatalf("locked again: %d", code)
+	}
+}

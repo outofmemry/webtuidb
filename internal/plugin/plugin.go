@@ -115,18 +115,26 @@ func (p Plugin) runCommand(ctx context.Context, in Context) (string, error) {
 		}
 		return "", fmt.Errorf("%s: %w: %s", p.Name, err, strings.TrimSpace(errb.b.String()))
 	}
+	if out.cut { // half a generated script is worse than none
+		return "", fmt.Errorf("%s: the output is over %d MB, the most a plugin may return", p.Name, maxOut>>20)
+	}
 	return out.b.String(), nil
 }
 
 const maxOut = 1 << 20
 
-// capBuf keeps the first maxOut bytes and silently drops the rest, so a chatty plugin cannot exhaust memory.
-type capBuf struct{ b bytes.Buffer } // not embedded: Buffer.ReadFrom would bypass Write
+// capBuf keeps the first maxOut bytes and drops the rest (cut says so), so a chatty plugin cannot exhaust memory.
+type capBuf struct { // not embedded: Buffer.ReadFrom would bypass Write
+	b   bytes.Buffer
+	cut bool
+}
 
 func (b *capBuf) Write(p []byte) (int, error) {
-	if room := maxOut - b.b.Len(); room > 0 {
+	room := maxOut - b.b.Len()
+	if room > 0 {
 		b.b.Write(p[:min(room, len(p))])
 	}
+	b.cut = b.cut || len(p) > room
 	return len(p), nil
 }
 

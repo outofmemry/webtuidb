@@ -80,8 +80,8 @@ func importInput(r *http.Request, spool bool, charge func(n int64) (release func
 				return req, p, cleanup, nil
 			}
 			release := func() {}
+			n := maxUpload
 			if charge != nil {
-				n := maxUpload
 				if r.ContentLength > 0 && r.ContentLength < n {
 					n = r.ContentLength
 				}
@@ -95,9 +95,18 @@ func importInput(r *http.Request, spool bool, charge func(n int64) (release func
 				return req, nil, cleanup, err
 			}
 			cleanup = func() { f.Close(); os.Remove(f.Name()); release() }
-			if _, err := io.Copy(f, p); err != nil {
+			got, err := io.Copy(f, p)
+			if err != nil {
 				cleanup()
 				return req, nil, func() {}, bad("upload failed: %v", err)
+			}
+			if charge != nil && got < n { // a chunked upload reserved the whole budget: keep only what was written
+				release()
+				if release, err = charge(got); err != nil {
+					release = func() {}
+					cleanup()
+					return req, nil, func() {}, err
+				}
 			}
 			f.Seek(0, io.SeekStart)
 			return req, f, cleanup, nil
@@ -160,6 +169,9 @@ func (s *Server) importPreview(ss *session, r *http.Request) (any, error) {
 
 // importGate is the statement kinds an import will run, for the read-only and safe-mode checks.
 func importGate(req importReq) []db.Statement {
+	if req.Source == "sql" { // a SQL file runs whatever it holds: gate it as the most destructive kinds, not as an INSERT
+		return []db.Statement{{Text: "INSERT"}, {Text: "UPDATE"}, {Text: "DELETE"}, {Text: "DROP TABLE"}, {Text: "CREATE TABLE"}}
+	}
 	stmts := []db.Statement{{Text: "INSERT"}}
 	if req.OnConflict == "update" || req.OnConflict == "replace" {
 		stmts = append(stmts, db.Statement{Text: "UPDATE"})
@@ -199,7 +211,11 @@ func (s *Server) importStart(ss *session, r *http.Request) (any, error) {
 		cleanup()
 		return nil, err
 	}
-	j := &job{kind: "import", title: "Import into " + req.Ref.Name}
+	title := "Import into " + req.Ref.Name
+	if req.Source == "sql" { // no target table: the file names its own
+		title = "Run a SQL file"
+	}
+	j := &job{kind: "import", title: title}
 	start := time.Now()
 	id := ss.startJob(j, func(ctx context.Context) error {
 		defer cleanup()

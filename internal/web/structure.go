@@ -36,15 +36,17 @@ func (s *Server) structurePlan(ss *session, r *http.Request) (any, error) {
 		if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Type) == "" {
 			return nil, bad("every column needs a name and a data type")
 		}
-		if !validColumnType(strings.TrimSpace(c.Type)) {
-			return nil, bad("invalid data type %q for column %q", c.Type, c.Name)
-		}
+	}
+	if err := checkTableDef(req.New); err != nil {
+		return nil, err
 	}
 	ctx, cancel := ss.ctx(r)
 	defer cancel()
 	old := req.Old
 	if live := ss.liveTableDef(ctx, req.Old, req.New); live != nil {
 		old = live // never trust the client's copy of what the table looks like now
+	} else if req.Old != nil && req.Old.Name != "" { // an ALTER of a table the server does not have: say so now, not at /apply
+		return nil, bad("no table %q to change", req.Old.Name)
 	}
 	stmts, err := ss.o.Sess.PlanTable(old, req.New)
 	if err != nil {
@@ -115,3 +117,53 @@ var columnTypeRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_ ]*(\(\s*\d+(\s*,\s*
 // validColumnType accepts a plain SQL type name with optional length / precision and array suffix, so a
 // client cannot smuggle SQL into CREATE TABLE / ALTER TABLE through a type.
 func validColumnType(t string) bool { return len(t) <= 64 && columnTypeRE.MatchString(t) }
+
+var quotedRE = regexp.MustCompile(`'(?:[^']|'')*'`)
+
+// fkActions are the referential actions a foreign key may name; the planners write them into the DDL as they are.
+var fkActions = map[string]bool{"": true, "NO ACTION": true, "RESTRICT": true, "CASCADE": true, "SET NULL": true, "SET DEFAULT": true}
+
+// sqlFragment is a client-written piece of SQL the planners embed raw (a default, an index expression or condition):
+// it may be an expression, but not end the statement or hide the rest of it, which would slip a second
+// statement past the safe-mode gate under the ALTER/CREATE it classifies.
+func sqlFragment(what, s string) error {
+	s = quotedRE.ReplaceAllString(s, "''") // a ; inside a string literal ('a;b') is data
+	if strings.Contains(s, ";") || strings.Contains(s, "--") || strings.Contains(s, "/*") {
+		return bad("%s %q may not contain ; -- or /*", what, s)
+	}
+	return nil
+}
+
+// checkTableDef validates every client-supplied part of a definition the planners put into DDL unquoted.
+func checkTableDef(d *db.TableDef) error {
+	for _, c := range d.Columns {
+		if !validColumnType(strings.TrimSpace(c.Type)) {
+			return bad("invalid data type %q for column %q", c.Type, c.Name)
+		}
+		if err := sqlFragment("the default of "+c.Name, c.Default); err != nil {
+			return err
+		}
+		if err := sqlFragment("the extra of "+c.Name, c.Extra); err != nil {
+			return err
+		}
+	}
+	for _, fk := range d.ForeignKeys {
+		if !fkActions[strings.ToUpper(strings.TrimSpace(fk.OnUpdate))] || !fkActions[strings.ToUpper(strings.TrimSpace(fk.OnDelete))] {
+			return bad("foreign key actions must be NO ACTION, RESTRICT, CASCADE, SET NULL or SET DEFAULT")
+		}
+	}
+	for _, ix := range d.Indexes {
+		for _, c := range ix.Columns {
+			if err := sqlFragment("index column", c); err != nil {
+				return err
+			}
+		}
+		if err := sqlFragment("index condition", ix.Condition); err != nil {
+			return err
+		}
+		if err := sqlFragment("index method", ix.Algorithm); err != nil {
+			return err
+		}
+	}
+	return nil
+}

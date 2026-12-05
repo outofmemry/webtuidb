@@ -103,6 +103,9 @@ func (s *Server) planTableEdit(ss *session, r *http.Request) (any, error) {
 	default:
 		return nil, bad("unknown op %q", req.Op)
 	}
+	if err := checkTableDef(&nw); err != nil { // the new type, default and FK actions go into the DDL as written
+		return nil, err
+	}
 	stmts, err := ss.o.Sess.PlanTable(&old, &nw)
 	if err != nil {
 		return nil, bad("%v", err)

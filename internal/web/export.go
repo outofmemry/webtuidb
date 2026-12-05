@@ -53,6 +53,12 @@ func (s *Server) export(ss *session, r *http.Request) (any, error) {
 	default:
 		return nil, bad("unknown export format %q", req.Format)
 	}
+	if (req.Structure || req.Drop) && req.Format != "sql" {
+		return nil, bad("structure and drop are only available for a SQL export")
+	}
+	if req.Offset < 0 {
+		return nil, bad("offset must not be negative")
+	}
 	sess := ss.o.Sess
 	o := export.Options{
 		Format: export.Format(req.Format), CSV: s.o.Cfg.CSV, Columns: req.Columns, Gzip: req.Gzip && req.Format != "xlsx",

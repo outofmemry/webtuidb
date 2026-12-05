@@ -1,6 +1,6 @@
 // The passcode lock. With [security] passcode set the page asks for it at start, after lock_after_mins without input, and on the `lock` action.
 // The page behind is hidden (display: none and inert), not covered, so nothing is readable or focusable; it stays mounted so unsent edits survive.
-// shortcut: the access token stays in sessionStorage while locked, so the lock keeps a bystander out of the page, not out of the API; the upgrade is a server-side session lock.
+// The server refuses every API call but the lock screen's while locked (passcode.go), so the token in sessionStorage is no way around it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../utils/api'
 
@@ -11,6 +11,7 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
   const [pw, setPw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { if (on) setLocked(true) }, [on])
+  useEffect(() => { if (on && locked) api('POST', '/passcode/lock').catch(() => {}) }, [on, locked]) // lock the API too, not just the page
   useEffect(() => {
     if (!on) return
     const h = () => setLocked(true)

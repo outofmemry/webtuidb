@@ -43,9 +43,8 @@ contexts=["editor"]
 
 func TestPluginCap(t *testing.T) {
 	big := Plugin{Name: "b", Command: "sh", Args: []string{"-c", "head -c 3000000 /dev/zero"}}
-	o, err := big.Run(context.Background(), Context{}, nil)
-	if out := o.Text; err != nil || len(out) != 1<<20 {
-		t.Errorf("%d %v", len(out), err)
+	if o, err := big.Run(context.Background(), Context{}, nil); err == nil || o.Text != "" { // too much output is an error, never a cut-off text
+		t.Errorf("%d %v", len(o.Text), err)
 	}
 	st := time.Now()
 	kid := Plugin{Name: "k", Command: "sh", Args: []string{"-c", "sleep 5 & echo hi"}}

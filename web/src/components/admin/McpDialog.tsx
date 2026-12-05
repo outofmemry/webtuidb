@@ -22,7 +22,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
           {cl.data?.clients.length ? (
             <table className="text-[12px] font-mono border-collapse w-full mb-2">
               <thead><tr>{['Token', 'Requests', 'Last seen'].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
-              <tbody>{cl.data.clients.map((c) => <tr key={c.token}><td className={TD}>{c.token}</td><td className={TD}>{c.calls}</td><td className={TD}>{new Date(c.lastSeen).toLocaleTimeString()}</td></tr>)}</tbody>
+              <tbody>{cl.data.clients.map((c) => <tr key={c.token}><td className={TD}>{c.token}</td><td className={TD}>{c.calls}</td><td className={TD}>{c.lastSeen && !isNaN(Date.parse(c.lastSeen)) ? new Date(c.lastSeen).toLocaleTimeString() : '—'}</td></tr>)}</tbody>
             </table>
           ) : <div className="text-ink-2 mb-2">No client called a tool in the last 10 minutes.</div>}
           <div className="text-ink-3 text-[12px] mb-2">Tools a client can call: list_connections, list_open_connections, open_connection, disconnect, execute_read_query, execute_query, list_saved_queries, get_saved_query, list_history, list_boards, run_board.</div>

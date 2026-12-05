@@ -89,9 +89,19 @@ func (a *approvals) list() []*pendingApproval {
 }
 
 func (s *Server) answerApproval(r *http.Request) (any, error) {
-	var req struct{ Approve bool }
+	var req struct {
+		Approve    bool
+		Token, SQL string // what the dialog showed: an approval binds to that requester and statement, not to a bare id
+	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
+	}
+	if req.Approve {
+		for _, p := range s.ap.list() {
+			if p.ID == r.PathValue("id") && (p.Token != req.Token || p.SQL != req.SQL) {
+				return nil, &apiErr{Code: http.StatusConflict, Msg: "the approval does not match the pending request (token and statement); look at it again"}
+			}
+		}
 	}
 	p := s.ap.remove(r.PathValue("id"))
 	if p == nil {

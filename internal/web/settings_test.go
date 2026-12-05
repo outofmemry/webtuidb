@@ -14,6 +14,7 @@ func TestSettingsHidesPasscodeHash(t *testing.T) {
 	e := newEnvCfg(t, "", func(c *config.Config) {
 		c.Security.Passcode = "$2a$10$abcdefghijklmnopqrstuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
 	})
+	e.s.unlocked.Store(true) // as after the passcode was entered
 	out := e.ok("GET", "/api/settings", nil)
 	if strings.Contains(out["text"].(string), "$2a$") {
 		t.Fatalf("hash leaked: %v", out["text"])

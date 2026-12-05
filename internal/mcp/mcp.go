@@ -170,7 +170,14 @@ func (s *Server) Handler() http.Handler {
 		}
 		return &auth.TokenInfo{UserID: t.Name, Expiration: time.Now().Add(time.Hour)}, nil
 	}
-	return auth.RequireBearerToken(verify, nil)(h)
+	guarded := auth.RequireBearerToken(verify, nil)(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(s.cfg.MCP.Tokens) == 0 { // HTTP always needs a token: say why every request fails instead of a bare 401
+			http.Error(w, "this MCP server has no [[mcp.token]] in config.toml; add one and send it as a Bearer token", http.StatusUnauthorized)
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) auth(r *http.Request) *config.MCPToken {

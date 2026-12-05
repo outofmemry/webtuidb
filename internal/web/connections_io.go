@@ -8,25 +8,19 @@ import (
 	"webtuidb/internal/config"
 )
 
-// exportConns: ?passphrase=&passwords=1&group=. Source connections are not exported (they live in
-// their own files). Passwords are only included under a passphrase.
-// POST takes the same fields as a JSON body, which keeps the passphrase out of access logs.
-// shortcut: GET with ?passphrase= still works for the current client; drop it once the client POSTs.
+// exportConns takes {Passphrase, Passwords, Group} as a POST body, never the URL, so the passphrase stays out of
+// access logs and history. Source connections are not exported (they live in their own files). Passwords are only
+// included under a passphrase.
 func (s *Server) exportConns(r *http.Request) (any, error) {
-	q := r.URL.Query()
-	pass, withPw := q.Get("passphrase"), q.Get("passwords") == "1" || q.Get("passwords") == "true"
-	group := q.Get("group")
-	if r.Method == http.MethodPost {
-		var req struct {
-			Passphrase string
-			Passwords  bool
-			Group      string
-		}
-		if err := decode(r, &req); err != nil {
-			return nil, err
-		}
-		pass, withPw, group = req.Passphrase, req.Passwords, req.Group
+	var req struct {
+		Passphrase string
+		Passwords  bool
+		Group      string
 	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	pass, withPw, group := req.Passphrase, req.Passwords, req.Group
 	if withPw && pass == "" {
 		return nil, bad("passwords can only be exported under a passphrase")
 	}

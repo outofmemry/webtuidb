@@ -91,8 +91,24 @@ func (s *Server) passcodeCheck(r *http.Request) (any, error) {
 	ok := config.CheckPasscode(s.cfg().Security.Passcode, in.Passcode)
 	if ok {
 		e.fails = 0
+		s.unlocked.Store(true)
 	} else {
 		e.fails++
 	}
 	return map[string]any{"ok": ok}, nil
+}
+
+// passLocked: a passcode is set and has not been entered since start or the last lock. Every API call but the
+// lock screen's own (lockFree) is refused meanwhile, so the token in a locked page cannot read data or credentials.
+func (s *Server) passLocked() bool {
+	return s.cfg().Security.Passcode != "" && !s.unlocked.Load()
+}
+
+// lockFree are the calls a locked page still makes: meta (to draw the lock), check and lock.
+var lockFree = map[string]bool{"/api/meta": true, "/api/passcode/check": true, "/api/passcode/lock": true}
+
+// passcodeLock locks the API again (the page's lock action or idle timer).
+func (s *Server) passcodeLock(r *http.Request) (any, error) {
+	s.unlocked.Store(false)
+	return nil, nil
 }

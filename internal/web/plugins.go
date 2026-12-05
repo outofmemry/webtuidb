@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"webtuidb/internal/db"
 	"webtuidb/internal/keymap"
 	"webtuidb/internal/mcp"
@@ -93,6 +95,9 @@ func (s *Server) pluginRun(ss *session, r *http.Request) (any, error) {
 	for _, p := range l {
 		if p.Name != req.Name || p.Err != nil {
 			continue
+		}
+		if len(p.Contexts) > 0 && !slices.Contains(p.Contexts, req.Context) { // the same scoping the menus apply
+			return nil, bad("plugin %s does not apply here (%s)", p.Name, strings.Join(p.Contexts, ", "))
 		}
 		ctx, cancel := ss.ctx(r)
 		defer cancel()

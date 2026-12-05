@@ -26,8 +26,8 @@ const (
 type logins struct {
 	mu     sync.Mutex
 	m      map[string]time.Time
-	fails  []time.Time // recent failed attempts, any client
-	locked time.Time   // 401 for every attempt until then
+	fails  map[string][]time.Time // recent failed attempts per client address
+	locked map[string]time.Time   // per client address: 401 for every attempt until then
 }
 
 const (
@@ -36,27 +36,44 @@ const (
 	loginLockout  = 60 * time.Second
 )
 
-// isLocked reports whether logins are refused right now.
-func (l *logins) isLocked() bool {
+// isLocked reports whether logins from client are refused right now. Per client address, so a stranger's wrong
+// guesses cannot lock the owner out. shortcut: behind a reverse proxy every client shares the proxy's address.
+func (l *logins) isLocked(client string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return time.Now().Before(l.locked)
+	return time.Now().Before(l.locked[client])
 }
 
-// failed records a wrong password; the 5th within 10 minutes locks logins for 60 s.
-func (l *logins) failed() {
+// failed records a wrong password from client; the 5th within 10 minutes locks that client out for 60 s.
+func (l *logins) failed(client string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.fails == nil {
+		l.fails, l.locked = map[string][]time.Time{}, map[string]time.Time{}
+	}
 	now := time.Now()
-	keep := l.fails[:0]
-	for _, t := range l.fails {
-		if now.Sub(t) < loginWindow {
-			keep = append(keep, t)
+	for k, ts := range l.fails { // forget old attempts of every client, so the maps stay small
+		var keep []time.Time
+		for _, t := range ts {
+			if now.Sub(t) < loginWindow {
+				keep = append(keep, t)
+			}
+		}
+		if len(keep) == 0 {
+			delete(l.fails, k)
+		} else {
+			l.fails[k] = keep
 		}
 	}
-	l.fails = append(keep, now)
-	if len(l.fails) >= loginMaxFails {
-		l.fails, l.locked = nil, now.Add(loginLockout)
+	for k, t := range l.locked {
+		if now.After(t) {
+			delete(l.locked, k)
+		}
+	}
+	l.fails[client] = append(l.fails[client], now)
+	if len(l.fails[client]) >= loginMaxFails {
+		delete(l.fails, client)
+		l.locked[client] = now.Add(loginLockout)
 	}
 }
 
@@ -67,13 +84,8 @@ func (l *logins) add() string {
 	if l.m == nil {
 		l.m = map[string]time.Time{}
 	}
-	now := time.Now()
-	for k, exp := range l.m {
-		if now.After(exp) {
-			delete(l.m, k)
-		}
-	}
-	l.m[v] = now.Add(loginTTL)
+	// a new login revokes the earlier cookies (other browsers log in again): a leaked cookie dies with the next login
+	l.m = map[string]time.Time{v: time.Now().Add(loginTTL)}
 	return v
 }
 
@@ -123,13 +135,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if s.logins.isLocked() { // shortcut: one global counter, so an attacker can also lock the owner out for 60 s
+	if s.logins.isLocked(clientIP(r)) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "too many failed logins; wait a minute"})
 		return
 	}
 	a, b := sha256.Sum256([]byte(req.Password)), sha256.Sum256([]byte(pw))
 	if subtle.ConstantTimeCompare(a[:], b[:]) != 1 {
-		s.logins.failed()
+		s.logins.failed(clientIP(r))
 		time.Sleep(400 * time.Millisecond)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "wrong password"})
 		return

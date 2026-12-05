@@ -101,7 +101,10 @@ func TestOriginCheckExactListenAddress(t *testing.T) {
 func TestLoginLockout(t *testing.T) {
 	e := newEnvCfg(t, "", func(c *config.Config) { c.Web.Password = "right" })
 	for i := 0; i < loginMaxFails; i++ {
-		e.s.logins.failed()
+		e.s.logins.failed("127.0.0.1")
+	}
+	if e.s.logins.isLocked("10.0.0.9") {
+		t.Error("another client is not locked out (P1-031)")
 	}
 	r, _ := http.NewRequest("POST", e.srv.URL+"/api/login", strings.NewReader(`{"password":"right"}`))
 	r.Header.Set("Content-Type", "application/json")
