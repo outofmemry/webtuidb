@@ -55,7 +55,7 @@ webtuidb: --version takes no connection or URL argument
 | `-version` | print the version | `webtuidb -version` → `webtuidb v1.4.0` |
 | `-changelog` | open the release notes in the browser and print their URL (`https://github.com/outofmemry/webtuidb/releases`); prints `could not open a browser: …` first when that fails | `webtuidb -changelog` |
 | `-bugreport` | print version, OS, terminal, drivers in use and the config with secrets masked; sends nothing | `webtuidb -bugreport \| pbcopy` |
-| `-check-update` | ask GitHub for the latest release (one request, 5 second limit; never automatic) | `webtuidb -check-update` |
+| `-check-update` | ask GitHub for the latest release (one request, 5 second limit; the automatic update at start is `[general] auto_update`) | `webtuidb -check-update` |
 | `-set-passcode` | read a passcode twice without echo and print the `[security] passcode` lines | `webtuidb -set-passcode >> ~/.config/webtuidb/config.toml` |
 | `-theme-install url[@ref]` | `git clone --depth 1` a theme into the themes folder | `webtuidb -theme-install https://github.com/you/nord-webtuidb@v2` |
 | `-theme-update` | `git pull --ff-only` every installed theme that is a git checkout | `webtuidb -theme-update` |

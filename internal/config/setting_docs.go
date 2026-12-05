@@ -15,6 +15,7 @@ var settingDocs = map[string]string{
 	"general.estimate_count_over":  "Estimate the row count instead of counting when the table is larger than this.",
 	"general.default_safe_mode":    "Safe mode for new connections: silent, alert1, alert2, safe1 or safe2.",
 	"general.log_original_values":  "Keep the previous values of edited rows in the history.",
+	"general.auto_update":          "Check for a newer release at start and install it in the background; it is used from the next start.",
 	"general.hints":                "Actions shown in the terminal status line, in order (comma-separated; empty = built-in set).",
 
 	"editor.autocomplete":       "Offer completions while typing.",
@@ -67,7 +68,7 @@ var settingDocs = map[string]string{
 	"sidebar.load_system_schemas": "Load pg_catalog, information_schema and similar.",
 	"sidebar.lazy_load":           "Load a schema's objects when it is expanded.",
 
-	"theme.name":      "Colour theme: a built-in palette or an installed theme.",
+	"theme.name":      "Colour theme: a built-in palette, an installed theme, or any Ghostty theme by its Ghostty name (Catppuccin Mocha).",
 	"theme.file":      "A theme TOML whose colours go on top of the theme.",
 	"export.filename": "Export file name pattern: {connection} {database} {table} {tag} {date} {time}.",
 	"export.header":   "Write a header row in CSV exports.",

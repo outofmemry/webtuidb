@@ -31,6 +31,7 @@ After a save in the terminal settings editor the theme, the key bindings and mos
 | `estimate_count_over` | int | `1000000` | | Above this many rows the grid shows the planner's estimate instead of counting; {{< key "C-d #" >}} counts exactly. | both |
 | `default_safe_mode` | string | `"silent"` | `silent`, `alert1`, `alert2`, `safe1`, `safe2` | Safe mode for new connections (see [Safety](../../safety/)). Edited as text in the settings editor. | both |
 | `log_original_values` | bool | `false` | | Keep the previous values of edited rows in the query history (stored as CSV next to the statement). | both |
+| `auto_update` | bool | `true` | | At start, check GitHub for a newer release and install it in the background; it is used from the next start. Homebrew, Nix and Snap installs only get a notice. | both (and `--mcp`) |
 | `hints` | list | `[]` (built-in set) | action names, `plugin:<name>`; no repeats, no empty entries | Actions shown in the terminal status line, in order. Empty = the built-in hints for the focused pane. | terminal (the web has a toolbar, `[web] toolbar`, instead) |
 
 ## `[editor]`

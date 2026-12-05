@@ -55,6 +55,8 @@ type General struct {
 	LogOriginalValues  bool   `toml:"log_original_values"`
 	// Hints are the actions shown in the terminal status line, in order; empty = the built-in set (M13).
 	Hints []string `toml:"hints"`
+	// AutoUpdate installs a newer release in the background at start; it is used from the next start.
+	AutoUpdate bool `toml:"auto_update"`
 }
 
 type Editor struct {
@@ -154,13 +156,18 @@ type Source struct {
 }
 
 type Theme struct {
-	Name   string            `toml:"name"` // dark | light | auto | silver-dark | jade-dark | polaris-dark | sunset-dark | sunset-light
+	Name   string            `toml:"name"` // dark | light | auto | silver-dark | jade-dark | polaris-dark | sunset-dark | sunset-light | an installed theme | a Ghostty theme
 	File   string            `toml:"file"` // a theme TOML to import ([theme.colors] overrides on top of Name) (M4)
 	Colors map[string]string `toml:"colors"`
 }
 
 // ThemeNames are the built-in palettes; "auto" follows the terminal / prefers-color-scheme.
 var ThemeNames = []string{"dark", "light", "auto", "silver-dark", "jade-dark", "polaris-dark", "sunset-dark", "sunset-light"}
+
+// AllThemes is every theme.name there is: the built-in ones, the installed ones, then Ghostty's.
+func AllThemes() []string {
+	return slices.Concat(ThemeNames, InstalledThemes(), GhosttyThemes())
+}
 
 // AI configures the assistant. BaseURL is an OpenAI-compatible endpoint (e.g. http://localhost:11434/v1 for Ollama).
 type AI struct {
@@ -219,7 +226,7 @@ func ResolveAIKey(a AI) (string, error) {
 func Defaults() Config {
 	return Config{
 		General: General{Prefix: "C-d", ReopenWorkspaces: true, NewTabOpens: "query", QueryTimeoutSecs: 300, KeepAlive: true,
-			RowLimit: 300, EstimateCountOver: 1_000_000, DefaultSafeMode: "silent", ConnectionSort: "name", RecentFiles: 10},
+			RowLimit: 300, EstimateCountOver: 1_000_000, DefaultSafeMode: "silent", ConnectionSort: "name", RecentFiles: 10, AutoUpdate: true},
 		Web: Web{AutoHideScrollbars: true},
 		Editor: Editor{Autocomplete: true, UppercaseKeywords: true, CloseBraces: true, CompleteKey: "enter_or_tab", Indent: "spaces", IndentWidth: 4, ResultMode: "tabs", ParamFormat: "colon", AutoSaveTabs: "first", Wrap: true, IndentType: "standard", AddSpace: true, CompleteTables: true, CompleteFunctions: true, CompleteKeywords: true, RunDefault: "current",
 			AutoSaveQueries: true, HighlightCurrent: true},
@@ -372,7 +379,10 @@ func (c Config) validate() error {
 	} {
 		ok := enums[e.key]
 		if e.key == "theme.name" {
-			ok = append(slices.Clone(ThemeNames), InstalledThemes()...)
+			if !slices.Contains(AllThemes(), e.val) {
+				return fmt.Errorf("theme.name: %q is not a built-in, installed or Ghostty theme (the settings list them all)", e.val)
+			}
+			continue
 		}
 		if !slices.Contains(ok, e.val) {
 			return fmt.Errorf("%s: %q is not one of %s", e.key, e.val, strings.Join(ok, "|"))

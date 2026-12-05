@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -52,6 +53,9 @@ type Options struct {
 	Insecure bool           // allow a non-loopback Listen
 	Connect  ui.ConnectFunc // nil = ui.DefaultConnect; tests inject a fake
 	Version  string         // shown in /api/meta
+	// Update installs a newer release, if there is one, and says so in one line ("" = nothing to say). Run starts it
+	// in the background when [general] auto_update is on; nil = no updates.
+	Update func() string
 }
 
 type Server struct {
@@ -68,6 +72,7 @@ type Server struct {
 	liveMu    sync.Mutex
 	live      *config.Config // see cfg()
 	pass      passFails
+	unlocked  atomic.Bool // with [security] passcode set the API answers only once the passcode was entered (passcode.go)
 	chatOnce  sync.Once
 	chatStore *store.Chats // the default under the data dir, made on first use (chats())
 }
@@ -143,13 +148,21 @@ func Run(o Options) error {
 		url += "#token=" + s.o.Token
 	}
 	fmt.Println("webtuidb web UI:", url)
+	if up := o.Update; up != nil && o.Cfg.General.AutoUpdate {
+		go func() {
+			if m := up(); m != "" {
+				fmt.Fprintln(os.Stderr, "webtuidb:", m)
+			}
+		}()
+	}
 	if _, err := fs.Stat(distFS, "dist/index.html"); err != nil {
 		fmt.Fprintln(os.Stderr, "webtuidb: the web app is not built into this binary; run `make web` then `make build` (the API still works)")
 	}
 	if o.Open {
 		openBrowser(url)
 	}
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// ReadTimeout bounds a dribbled body (slowloris); no WriteTimeout, because the SSE streams write for as long as a job runs.
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	drained := make(chan struct{})
@@ -249,7 +262,9 @@ func (s *Server) originOK(r *http.Request) bool {
 		return true
 	}
 	if s.o.Listen == "" || !loopback(s.o.Listen) {
-		return o == s.scheme()+"://"+r.Host // non-loopback (insecure) or unconfigured: nothing better to compare with
+		// non-loopback (insecure) or unconfigured: the page must come from this host. Either scheme: behind a proxy that
+		// terminates TLS the page is https while this server speaks http, and the host match is what stops other sites.
+		return o == s.scheme()+"://"+r.Host || o == "https://"+r.Host
 	}
 	for _, d := range devOrigins() {
 		if o == d {
@@ -325,6 +340,10 @@ func fail(w http.ResponseWriter, err error) {
 		writeJSON(w, ae.Code, body)
 		return
 	}
+	if errors.Is(err, fs.ErrNotExist) { // a missing file is a 404, and its absolute server path is not the client's business
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not found"})
+		return
+	}
 	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 }
 
@@ -344,6 +363,10 @@ func (s *Server) api(h handler) http.HandlerFunc {
 		}
 		if !s.credentialed(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "login": s.o.Cfg.Web.Password != ""})
+			return
+		}
+		if s.passLocked() && !lockFree[r.URL.Path] { // the lock screen is up: the token alone must not reach data or credentials
+			writeJSON(w, http.StatusLocked, map[string]any{"error": "locked: enter the passcode", "locked": true})
 			return
 		}
 		v, err := s.call(h, r.WithContext(context.WithValue(r.Context(), ctxKey{}, w)))
@@ -372,6 +395,12 @@ func (s *Server) api(h handler) http.HandlerFunc {
 }
 
 func decode(r *http.Request, v any) error {
+	// a cross-site form or fetch can only send text/plain, urlencoded or multipart without a preflight. Checked before
+	// reading (a wrong type costs no 32 MB read) and for an empty body too; only a request with no type and no body passes.
+	ct := r.Header.Get("Content-Type")
+	if mt, _, _ := mime.ParseMediaType(ct); ct != "" && mt != "application/json" {
+		return &apiErr{Code: http.StatusUnsupportedMediaType, Msg: "Content-Type must be application/json"}
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	if err != nil {
 		return err
@@ -379,8 +408,7 @@ func decode(r *http.Request, v any) error {
 	if len(body) == 0 {
 		return nil
 	}
-	// a cross-site form or fetch can only send text/plain, urlencoded or multipart without a preflight
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+	if ct == "" {
 		return &apiErr{Code: http.StatusUnsupportedMediaType, Msg: "Content-Type must be application/json"}
 	}
 	if err := json.Unmarshal(body, v); err != nil {
@@ -475,9 +503,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/boards/{name}", s.api(s.boardDelete))
 	m.HandleFunc("GET /api/settings", s.api(s.settings))
 	m.HandleFunc("GET /api/settings/schema", s.api(s.settingsSchema))
+	m.HandleFunc("GET /api/theme", s.api(s.themePreview))
 	m.HandleFunc("PUT /api/settings", s.api(s.putSettings))
 	m.HandleFunc("PUT /api/settings/keys", s.api(s.putKeys))
 	m.HandleFunc("POST /api/passcode/check", s.api(s.passcodeCheck))
+	m.HandleFunc("POST /api/passcode/lock", s.api(s.passcodeLock))
 	m.HandleFunc("POST /api/reveal", s.api(s.reveal))
 	m.HandleFunc("GET /api/state/groups", s.api(s.getGroups))
 	m.HandleFunc("PUT /api/state/groups", s.api(s.putGroups))
@@ -498,7 +528,6 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PUT /api/state/tabs", s.api(s.putTabs))
 	m.HandleFunc("GET /api/console", s.api(s.getConsole))
 	m.HandleFunc("DELETE /api/console", s.api(s.clearConsole))
-	m.HandleFunc("GET /api/connections/export", s.api(s.exportConns))
 	m.HandleFunc("POST /api/connections/import", s.api(s.importConns))
 	m.HandleFunc("GET /api/state/folds", s.api(s.getFolds))
 	m.HandleFunc("PUT /api/state/folds", s.api(s.putFolds))

@@ -218,7 +218,7 @@ func newer(tag, current string) bool {
 	return slices.Compare(a, b) > 0
 }
 
-// checkUpdate implements -check-update (never automatic): one GET, 5 s timeout, a sentence back.
+// checkUpdate implements -check-update (the background update at start is update.go): one GET, 5 s timeout, a sentence back.
 func checkUpdate(client *http.Client, url, current string) (string, error) {
 	client.Timeout = updateTimeout
 	req, _ := http.NewRequest(http.MethodGet, url, nil)

@@ -70,7 +70,7 @@ func run() error {
 	listConns := flag.Bool("list-connections", false, "print the saved connection names, one per line (used by the completion scripts) and exit")
 	changelogF := flag.Bool("changelog", false, "open the release notes in your browser (prints the URL) and exit")
 	bugreport := flag.Bool("bugreport", false, "print version, OS, terminal, drivers in use and the config with secrets masked, and exit")
-	checkUpd := flag.Bool("check-update", false, "ask GitHub for the latest release and say whether yours is older (never automatic) and exit")
+	checkUpd := flag.Bool("check-update", false, "ask GitHub for the latest release and say whether yours is older and exit (webtuidb also updates itself at start: [general] auto_update)")
 	setPass := flag.Bool("set-passcode", false, "read a passcode twice and print the [security] passcode line for config.toml, then exit")
 	themeInst := flag.String("theme-install", "", "install a theme from a git `url`[@ref] into the themes folder and exit")
 	themeUpd := flag.Bool("theme-update", false, "git pull every installed theme and exit")
@@ -213,6 +213,13 @@ func run() error {
 		}
 	}
 	if *mcpStdio {
+		if cfg.General.AutoUpdate { // stdout is the protocol, so the one line goes to the client's log on stderr
+			go func() {
+				if m := newUpdater().run(); m != "" {
+					fmt.Fprintln(os.Stderr, "webtuidb:", m)
+				}
+			}()
+		}
 		srv := mcp.New(cfg, conns)
 		srv.Queries = &store.Queries{Root: filepath.Join(data, "queries")}
 		srv.Hist = &store.History{Dir: filepath.Join(data, "history")}
@@ -231,6 +238,7 @@ func run() error {
 		Cfg: cfg, CfgPath: *cfgPath, Keys: km, Conns: conns, ConnPath: connPath, State: state,
 		Hist:    &store.History{Dir: filepath.Join(data, "history")},
 		Queries: &store.Queries{Root: filepath.Join(data, "queries")},
+		Update:  newUpdater().run,
 	}
 	if *frontend {
 		if *token == "" {
@@ -246,6 +254,7 @@ func run() error {
 		return web.Run(web.Options{
 			Cfg: cfg, Conns: conns, ConnPath: connPath, CfgPath: *cfgPath, State: state, Hist: d.Hist, Queries: d.Queries,
 			Listen: *listen, Secure: *secure, Token: *token, Open: *openBrowser, Insecure: *insecure, Version: versionString(),
+			Update: newUpdater().run,
 		})
 	}
 	app := ui.NewApp(d)

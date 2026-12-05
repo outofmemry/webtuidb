@@ -33,6 +33,9 @@ type Deps struct {
 	Chats    *store.Chats // assistant chats; nil = store.DefaultChats()
 	Connect  ConnectFunc
 	NoTimers bool // tests: toasts stay until replaced, no timer commands are created
+	// Update installs a newer release, if there is one, and says so in one line ("" = nothing to say). Init runs it in
+	// the background when [general] auto_update is on; nil = no updates (tests, embedding).
+	Update func() string
 }
 
 type App struct {
@@ -60,6 +63,7 @@ type App struct {
 	pending   map[string]context.CancelFunc // connections being opened (by name): one attempt each, cancellable
 	mcpUI     chan func() tea.Cmd           // MCP goroutine -> UI loop (drained by pump from Init)
 	term      termState                     // focus, idle time and mouse state (layout.go)
+	panes     map[string]int                // pane sizes dragged with the mouse (state.json pane_sizes; layoutSized)
 }
 
 func NewApp(d *Deps) *App {
@@ -73,7 +77,10 @@ func NewApp(d *Deps) *App {
 			d.Keys, pluginConflicts = km, c
 		}
 	}
-	a := &App{d: d, th: NewTheme(d.Cfg.Theme), machine: keymap.Machine{Map: d.Keys}}
+	a := &App{d: d, th: NewTheme(d.Cfg.Theme), machine: keymap.Machine{Map: d.Keys}, panes: map[string]int{}}
+	if d.State != nil {
+		a.panes = d.State.PaneSizes()
+	}
 	a.logPluginConflicts(pluginConflicts)
 	a.mcpUI = make(chan func() tea.Cmd) // also carries prompts from connect goroutines
 	db.AskPassphrase = func(keyPath string) (string, error) { return a.askSecret("SSH key passphrase", keyPath) }
@@ -154,6 +161,9 @@ func (a *App) Init() tea.Cmd {
 	if themeName(a.d.Cfg.Theme.Name) == "auto" {
 		cmds = append(cmds, tea.RequestBackgroundColor) // answered by a BackgroundColorMsg
 	}
+	if up := a.d.Update; up != nil && a.d.Cfg.General.AutoUpdate {
+		cmds = append(cmds, func() tea.Msg { return updateMsg(up()) }) // a Cmd runs on its own goroutine: nothing waits for it
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -186,14 +196,19 @@ func (a *App) askSecret(title, what string) (string, error) {
 }
 
 func (a *App) init() tea.Cmd {
+	var startup []string // every startup problem shows, none overwrites another; it stays until the next toast
 	if a.mcpErr != nil {
-		a.toast, a.toastErr = "MCP server could not start: "+a.mcpErr.Error(), true
+		startup = append(startup, "MCP server could not start: "+a.mcpErr.Error())
 	}
 	if e := themeError(a.d.Cfg.Theme); e != "" {
-		a.toast, a.toastErr = e, true
+		startup = append(startup, e)
 	}
 	if w := a.d.Keys.Warnings(); len(w) > 0 { // T-P2-06: also printed to stderr by main
-		a.toast, a.toastErr = strings.Join(w, "  ·  "), true
+		startup = append(startup, w...)
+	}
+	if len(startup) > 0 {
+		a.toast, a.toastErr = strings.Join(startup, "  ·  "), true
+		a.toastSeq++
 	}
 	if a.startConn != nil {
 		return tea.Batch(a.openConnection(*a.startConn), a.keepAliveTick())
@@ -237,6 +252,8 @@ type connectedMsg struct {
 }
 
 type toastClearMsg struct{ seq int }
+
+type updateMsg string
 
 type keepAliveMsg struct{}
 
@@ -315,11 +332,12 @@ func (a *App) tagNames() []string {
 }
 
 // tagColor is the colour of a connection's tag: its own Color, else the [[tag]] colour ("" = the theme's).
+// A preset colour is drawn as the theme's colour of that name (config.ThemedColor), so it changes with the theme.
 func (a *App) tagColor(c config.Connection) string {
 	if c.Color != "" {
-		return c.Color
+		return config.ThemedColor(a.th.pal, c.Color)
 	}
-	return config.Tags(a.d.Cfg.Tags)[c.Tag]
+	return config.ThemedColor(a.th.pal, config.Tags(a.d.Cfg.Tags)[c.Tag])
 }
 
 // openConnection connects asynchronously and opens a workspace when done.
@@ -441,6 +459,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.fail(m.err)
 		}
 		return a, a.say("%s saved: restart webtuidb to apply changes to it", a.cfgPath())
+	case updateMsg:
+		if m == "" {
+			return a, nil
+		}
+		return a, a.say("%s", string(m))
 	case toastClearMsg:
 		if m.seq == a.toastSeq {
 			a.toast = ""
@@ -482,6 +505,10 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Batch(cmds...)
 	case reconnectedMsg:
 		w := a.wsByID(m.ws)
+		if w != nil && w.reconnCancel != nil {
+			w.reconnCancel()
+			w.reconnCancel = nil
+		}
 		if m.err != nil {
 			a.errorDialog("Reconnect failed", m.err)
 			return a, nil
@@ -493,6 +520,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		old := w.o
 		w.closeSide()
 		w.o, w.sess, w.caps = m.o, m.o.Sess, m.o.Sess.Caps()
+		w.lost = false
 		w.forget(nil) // also bumps the generation: in-flight results from the old session are dropped
 		old.Close()
 		cmds := []tea.Cmd{a.say("reconnected to %s", w.conn.Name), w.boot(func() tea.Cmd {
@@ -547,6 +575,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			code, n = tea.KeyLeft, 1
 		case tea.MouseWheelRight:
 			code, n = tea.KeyRight, 1
+		}
+		if a.machine.Pending() { // a scroll is not the key after the prefix: drop the prefix instead of running up/down's action
+			a.machine = keymap.Machine{Map: a.d.Keys}
 		}
 		var cmds []tea.Cmd
 		for i := 0; i < n; i++ {
@@ -621,7 +652,11 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 		if keymap.FromMsg(k) == a.d.Keys.Prefix { // prefix twice: deliver the raw key
 			return a.forward(k)
 		}
-		if q := boundKey(a.d.Keys, keymap.Global, "quit"); keymap.FromMsg(k) == "ctrl+c" && a.context() != keymap.Editor && q != "" {
+		q := boundKey(a.d.Keys, keymap.Global, "quit")
+		if n := lockQuitNoPrefix(a.d.Keys); n != "" { // a no-prefix quit is the quicker answer
+			q = keymap.Display(n)
+		}
+		if keymap.FromMsg(k) == "ctrl+c" && a.context() != keymap.Editor && q != "" {
 			return tea.Batch(a.forward(k), a.say("Quit with %s", q)) // T-P3-11: Ctrl+C does not quit; say what does
 		}
 		return a.forward(k)
@@ -705,6 +740,12 @@ func (a *App) confirmQuit() tea.Cmd {
 		}
 	}
 	for _, w := range a.wss {
+		if w.jobCancel != nil {
+			a.push(&confirmDlg{title: "A background job is still running. Quit anyway?", lines: []string{"The export, import, search or backup in " + w.conn.Name + " is stopped; its output may be incomplete."}, yes: "Quit", danger: true, onYes: quit})
+			return nil
+		}
+	}
+	for _, w := range a.wss {
 		if w.dirty() {
 			a.push(&confirmDlg{title: "Quit with uncommitted changes?", lines: []string{"Pending edits will be lost."}, yes: "Quit", danger: true, onYes: quit})
 			return nil
@@ -762,12 +803,21 @@ func (a *App) View() tea.View {
 	if c := a.th.pal["window_bg"]; strings.HasPrefix(c, "#") { // theme key window_bg paints the terminal background
 		v.BackgroundColor = lipgloss.Color(c)
 	}
+	if c := a.th.pal["fg"]; strings.HasPrefix(c, "#") { // and fg its text, so a light theme is not drawn in a dark terminal's text colour
+		v.ForegroundColor = lipgloss.Color(c)
+	}
 	return v
 }
 
 func (a *App) render() string {
 	if a.w < 20 || a.h < 6 {
-		return fmt.Sprintf("webtuidb needs at least 20×6 cells (this terminal is %d×%d)", a.w, a.h)
+		msg := fmt.Sprintf("webtuidb needs at least 20×6 cells (this terminal is %d×%d)", a.w, a.h)
+		if a.locked() { // keys still reach the lock: say it is there
+			msg = "🔒 locked: " + msg
+		} else if len(a.overlays) > 0 {
+			msg += "; a dialog is open"
+		}
+		return msg
 	}
 	bodyH := a.bodyH()
 	var body string
@@ -779,6 +829,9 @@ func (a *App) render() string {
 	lines := strings.Split(body, "\n")
 	if a.machine.Pending() {
 		wk := a.whichKey(a.w)
+		if len(wk) > len(lines) { // a tiny terminal: clip the panel instead of pushing the bars off screen
+			wk = wk[:len(lines)]
+		}
 		lines = append(lines[:max(0, len(lines)-len(wk))], wk...)
 	}
 	out := a.topBar() + "\n" + strings.Join(lines, "\n")
