@@ -14,7 +14,7 @@ type SearchOptions struct {
 	// AllSchemas walks every schema from Session.Schemas (Schema is ignored); each hit's Ref.Schema says where it is.
 	// shortcut: system schemas are skipped by name (pg_catalog, information_schema); a session without schemas searches the current one.
 	AllSchemas bool
-	Tables     []string // table names to search; empty = every KindTable object in the schema
+	Tables     []string // table names ("t" in any schema, or "schema.t") to search; empty = every KindTable object in the schema
 }
 
 type SearchHit struct {
@@ -56,7 +56,7 @@ func Search(ctx context.Context, sess Session, o SearchOptions, hit func(SearchH
 
 func searchSchema(ctx context.Context, sess Session, objs []Object, only map[string]bool, op, val string, hit func(SearchHit)) error {
 	for _, ob := range objs {
-		if ob.Kind != KindTable || len(only) > 0 && !only[ob.Name] {
+		if ob.Kind != KindTable || len(only) > 0 && !only[ob.Name] && !only[ob.Schema+"."+ob.Name] { // "schema.table" narrows to one schema
 			continue
 		}
 		if err := ctx.Err(); err != nil {

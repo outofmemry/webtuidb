@@ -152,6 +152,7 @@ func buildChanges(c *cached, req editReq) ([]db.Change, error) {
 		}
 		out = append(out, db.Change{Kind: db.Delete, ObjRef: c.ref, Key: k})
 	}
+	updated := map[int]bool{}
 	for _, u := range req.Updates {
 		if u.Row == nil {
 			return nil, bad("update without a row")
@@ -159,6 +160,10 @@ func buildChanges(c *cached, req editReq) ([]db.Change, error) {
 		if seen[*u.Row] {
 			return nil, bad("row %d is both deleted and updated", *u.Row)
 		}
+		if updated[*u.Row] { // one UPDATE per row: a second keyed on the old snapshot can miss after the first changes the key
+			return nil, bad("row %d is updated twice: send one update with all its changed columns", *u.Row)
+		}
+		updated[*u.Row] = true
 		k, err := key(*u.Row, u.Key)
 		if err != nil {
 			return nil, err

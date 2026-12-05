@@ -61,7 +61,8 @@ func TestDataTools(t *testing.T) {
 }
 
 func TestDataDiffRefusesTruncatedRead(t *testing.T) {
-	e := newEnvCfg(t, "", func(c *config.Config) { c.General.RowLimit = 3 })
+	// t1 has 3 rows: a limit of 2 cuts it (a limit of 3 holds it whole, P2-082)
+	e := newEnvCfg(t, "", func(c *config.Config) { c.General.RowLimit = 2 })
 	id := e.open()
 	code, out := e.call("POST", "/api/sessions/"+id+"/tools/data-diff", map[string]any{"from": map[string]string{"Name": "t1"}, "to": map[string]string{"Name": "d2"}}, "tok")
 	if code != 400 || !strings.Contains(out["error"].(string), "row limit") {

@@ -435,8 +435,10 @@ func sslFromQuery(driver string, q url.Values) (string, []string, error) {
 	if v := q.Get("sslmode"); v != "" {
 		return strings.ToLower(v), []string{"sslmode"}, nil
 	}
-	if v := q.Get("tLSMode"); v != "" { // TablePlus's spelling
-		return strings.ToLower(v), []string{"tLSMode"}, nil
+	for k, v := range q { // TablePlus's tLSMode, in any casing a hand-edited URL has
+		if strings.EqualFold(k, "tlsmode") && v[0] != "" {
+			return strings.ToLower(v[0]), []string{k}, nil
+		}
 	}
 	switch driver {
 	case MySQL, MariaDB:
@@ -515,6 +517,10 @@ func ParseURL(raw string) (Connection, error) {
 	c.Name = q.Get("name")
 	c.Tag = q.Get("env")
 	mode, consumed, err := sslFromQuery(driver, q)
+	if s := strings.ToLower(q.Get("endpoint_scheme")); driver == DynamoDB && (s == "http" || s == "https") { // FormatURL's DynamoDB endpoint
+		c.Host, c.Port = s+"://"+u.Host, 0
+		consumed = append(consumed, "endpoint_scheme")
+	}
 	if err != nil {
 		return c, err
 	}
@@ -591,8 +597,14 @@ func (c Connection) FormatURL() string {
 	if scheme == Postgres {
 		scheme = "postgresql"
 	}
-	host := c.Host
-	if strings.Contains(host, ":") { // IPv6 literal
+	host, endpoint := c.Host, ""
+	if s, h, p, err := SplitEndpointHost(c.Host); c.Driver == DynamoDB && err == nil && s != "" {
+		// a DynamoDB endpoint carries its scheme: the URL holds host:port and ?endpoint_scheme=, which ParseURL puts back together
+		endpoint, host = s, h
+		if p != "" && c.Port == 0 {
+			host = net.JoinHostPort(h, p)
+		}
+	} else if strings.Contains(host, ":") { // IPv6 literal
 		host = "[" + host + "]"
 	}
 	if c.SSH != nil && c.SSH.Host != "" {
@@ -611,6 +623,9 @@ func (c Connection) FormatURL() string {
 	q := url.Values{}
 	for k, v := range c.Options {
 		q.Set(k, v)
+	}
+	if endpoint != "" {
+		q.Set("endpoint_scheme", endpoint)
 	}
 	if c.SSLMode != "" {
 		q.Set("sslmode", c.SSLMode) // webtuidb's own spelling; ParseURL also reads the native ones

@@ -173,6 +173,9 @@ func tableKey(r *http.Request) (string, error) {
 }
 
 func (s *Server) getTableState(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	k, err := tableKey(r)
 	if err != nil {
 		return nil, err
@@ -181,6 +184,9 @@ func (s *Server) getTableState(r *http.Request) (any, error) {
 }
 
 func (s *Server) putTableState(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	k, err := tableKey(r)
 	if err != nil {
 		return nil, err
@@ -207,8 +213,8 @@ func (s *Server) putTableState(r *http.Request) (any, error) {
 			ts.SortNone = string(bytes.TrimSpace(v)) == "[]" || string(bytes.TrimSpace(v)) == "null" // P2-34
 		case "show_filters":
 			ts.ShowBar = false
-		default:
-			continue
+		default: // a typo must not be a silent no-op the client takes for "saved"
+			return nil, bad("unknown table state field %q", key)
 		}
 		field, _ := json.Marshal(map[string]json.RawMessage{key: v})
 		if err := json.Unmarshal(field, &ts); err != nil {
@@ -219,6 +225,9 @@ func (s *Server) putTableState(r *http.Request) (any, error) {
 }
 
 func (s *Server) shortcuts(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	c := r.URL.Query().Get("conn")
 	pinned, recent := s.o.State.Pinned(c), s.o.State.Recent(c)
 	if pinned == nil {
@@ -231,6 +240,9 @@ func (s *Server) shortcuts(r *http.Request) (any, error) {
 }
 
 func (s *Server) pin(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	var req struct{ Conn, Item string }
 	if err := decode(r, &req); err != nil {
 		return nil, err
@@ -240,6 +252,9 @@ func (s *Server) pin(r *http.Request) (any, error) {
 }
 
 func (s *Server) touch(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	var req struct{ Conn, Item string }
 	if err := decode(r, &req); err != nil {
 		return nil, err
@@ -268,6 +283,9 @@ func (s *Server) renameQuery(r *http.Request) (any, error) {
 		return nil, bad("shared queries are read-only")
 	}
 	to := strings.TrimPrefix(strings.ReplaceAll(req.To, "\\", "/"), "/")
+	if to == req.From { // unchanged: not a conflict with itself
+		return q, nil
+	}
 	folder, base := "", to
 	if i := strings.LastIndex(to, "/"); i >= 0 {
 		folder, base = to[:i], to[i+1:]
@@ -280,6 +298,9 @@ func (s *Server) renameQuery(r *http.Request) (any, error) {
 		return nq, nil // same file name after sanitizing: nothing to delete
 	}
 	if err := s.o.Queries.Delete(req.From); err != nil {
+		if saved, ok := nq.(store.Query); ok { // the old file stays: take the new copy back, so a retry does not hit "exists"
+			s.o.Queries.Delete(saved.Path)
+		}
 		return nil, err
 	}
 	return nq, nil

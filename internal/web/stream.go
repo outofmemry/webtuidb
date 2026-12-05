@@ -133,7 +133,7 @@ func (s *Server) jobEvents(ss *session, r *http.Request) (any, error) {
 	}
 }
 
-// jobFile hands out a finished export job's file once and deletes it.
+// jobFile hands out a finished export job's file and deletes it once a download completed (a failed one can be retried).
 func (s *Server) jobFile(ss *session, r *http.Request) (any, error) {
 	j, err := s.job(ss, r)
 	if err != nil {
@@ -149,8 +149,12 @@ func (s *Server) jobFile(ss *session, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	defer func() {
+	sent := false
+	defer func() { // also runs when an aborted download panics with ErrAbortHandler: then the file stays for a retry
 		f.Close()
+		if !sent {
+			return
+		}
 		os.Remove(file)
 		j.mu.Lock()
 		j.file = ""
@@ -159,6 +163,7 @@ func (s *Server) jobFile(ss *session, r *http.Request) (any, error) {
 	if err := sendFile(rw(r), name, "application/octet-stream", func(w io.Writer) error { _, err := io.Copy(w, f); return err }); err != nil {
 		return nil, bad("%v", err)
 	}
+	sent = true
 	return streamed{}, nil
 }
 
@@ -178,9 +183,13 @@ func (s *Server) execStream(ss *session, r *http.Request) (any, error) {
 	}
 	var ran []string
 	if len(stmts) > summarizeOver {
-		it := ss.runSummary(r, sess, stmts, limit)
-		ev.send("done", map[string]any{"i": 0, "stmt": it.Stmt, "label": it.Label, "message": it.Message, "affected": it.Affected, "durationMs": it.DurationMs})
-		for _, st := range stmts {
+		it, n := ss.runSummary(r, sess, stmts, limit)
+		// the same shape as the per-statement done below (and a columns event first), so the client state does not depend on the batch size
+		ev.send("columns", map[string]any{"i": 0, "stmt": it.Stmt, "label": it.Label, "columns": it.Columns})
+		ev.send("done", map[string]any{"i": 0, "stmt": it.Stmt, "label": it.Label, "error": it.Error, "affected": it.Affected, "message": it.Message, "noticeId": it.NoticeID,
+			"durationMs": it.DurationMs, "truncated": it.Truncated, "hasRows": it.HasRows, "docs": it.Docs,
+			"editable": it.Editable, "table": it.Table, "resultId": it.ResultID})
+		for _, st := range stmts[:n] {
 			ran = append(ran, st.Text)
 		}
 		ev.send("end", run.done(ss, ran))
@@ -188,7 +197,7 @@ func (s *Server) execStream(ss *session, r *http.Request) (any, error) {
 	}
 	defer func() { ev.send("end", run.done(ss, ran)) }() // the pin and transaction state, also after a cancel
 	for i, st := range stmts {
-		it := ss.execOne(r, sess, st, limit)
+		it := ss.execOne(r, sess, st, limit, i < maxEditablePerBatch)
 		ran = append(ran, st.Text)
 		if it.Error == "" {
 			ev.send("columns", map[string]any{"i": i, "stmt": it.Stmt, "label": it.Label, "columns": it.Columns})

@@ -243,9 +243,10 @@ func (h *History) AppendAll(conn string, entries []HistoryEntry) (int, error) {
 	return len(fresh), h.trimLocked(conn, buf.Len()/len(fresh)+1)
 }
 
-// trimLocked keeps the file to the newest maxEntries; n is the size of one just-written line.
+// trimLocked cuts the file back to the newest maxEntries once it holds roughly twice that (by the size of
+// the line just written, n) or passes maxFileSize. Trimming in bursts keeps an append from reading the whole
+// file every time, so between trims the file can hold up to about 2*maxEntries entries.
 func (h *History) trimLocked(conn string, n int) error {
-	// The file only ever grows, so trim it now and then: keep the newest maxEntries.
 	if st, err := os.Stat(h.path(conn)); err == nil && (st.Size() > maxFileSize || st.Size() > int64(n)*maxEntries*2 && st.Size() > 1<<20) {
 		all, err := h.readAll(conn)
 		if err != nil {

@@ -24,18 +24,19 @@ func PageStatement(dialect, stmt string, limit, offset int) (string, bool) {
 	}
 	ts := scan(dialect, stmt)
 	up := upper(ts)
-	if len(up) == 0 || up[0] != "SELECT" && up[0] != "WITH" || hasAny(up, "LIMIT", "OFFSET", "FETCH", "INTO", "FOR", "LOCK") {
+	if len(up) == 0 || up[0] != "SELECT" && up[0] != "WITH" || hasAny(up, "INTO", "FOR", "LOCK") {
 		return "", false
 	}
 	// A top-level ORDER BY inside the derived table is not binding for the outer query (it may be dropped or
 	// merged away), so pages could overlap or skip rows. shortcut: such statements are not paged, hoist it later.
+	// A top-level LIMIT/OFFSET/FETCH is the user's own paging; one inside a subquery is fine to wrap.
 	for depth, i := 0, 0; i < len(up); i++ {
 		switch {
 		case up[i] == "(":
 			depth++
 		case up[i] == ")":
 			depth--
-		case depth == 0 && up[i] == "ORDER":
+		case depth == 0 && (up[i] == "ORDER" || up[i] == "LIMIT" || up[i] == "OFFSET" || up[i] == "FETCH"):
 			return "", false
 		}
 	}

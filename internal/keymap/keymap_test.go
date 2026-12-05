@@ -442,3 +442,15 @@ func TestDocumentViewHelpNamesEveryDocumentEngine(t *testing.T) {
 		t.Fatalf("found %d of show_json / show_tree", seen)
 	}
 }
+
+// P2-018: an action that keeps another key is not reported as unbound.
+func TestWarningKeepsOtherKey(t *testing.T) {
+	m, err := Build("ctrl+d", map[string][]string{"commit": {"-n C-h"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := strings.Join(m.Warnings(), "\n")
+	if !strings.Contains(w, "focus_left keeps") || strings.Contains(w, "now unbound") {
+		t.Fatalf("warning: %s", w)
+	}
+}

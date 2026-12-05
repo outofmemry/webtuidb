@@ -407,14 +407,15 @@ func (p *pool) reset(c *conn) bool {
 	if !c.dirty {
 		return true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	qs := p.bootstrap
 	if p.resetSQL != "" {
 		qs = append([]string{p.resetSQL}, qs...)
 	}
 	for _, q := range qs {
-		if _, err := c.Exec(ctx, q); err != nil { // shortcut: no logger in this package; the connection is closed instead
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // each statement its own 5 s, so several slow ones do not churn the pool
+		_, err := c.Exec(ctx, q)
+		cancel()
+		if err != nil { // shortcut: no logger in this package; the connection is closed instead
 			return false
 		}
 	}

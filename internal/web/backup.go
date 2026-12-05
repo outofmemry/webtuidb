@@ -163,6 +163,9 @@ func (s *Server) backupRestore(ss *session, r *http.Request, restore bool) (any,
 		}
 		ss.record(create[0].Shown(), "gui", 0, "")
 	}
+	if exists && !restore && !req.Confirmed { // before anything is remembered: a refused backup leaves no trace
+		return nil, &apiErr{Code: http.StatusConflict, Msg: "the backup file already exists; confirm to overwrite it", Extra: map[string]any{"exists": true}}
+	}
 	if st := s.o.State; st != nil { // remembered per connection for the next time
 		pre := "backup." // same keys as the terminal UI; a restore file name is never remembered
 		mem := map[string]string{pre + "gzip": strconv.FormatBool(req.Gzip), pre + "format": req.Format, pre + "data": strconv.FormatBool(req.DataOnly), pre + "schema": strconv.FormatBool(req.SchemaOnly)}
@@ -173,9 +176,6 @@ func (s *Server) backupRestore(ss *session, r *http.Request, restore bool) (any,
 			mem[pre+"file"] = filepath.Base(req.File)
 		}
 		st.SetBackupOptions(ss.conn.Name, mem)
-	}
-	if exists && !restore && !req.Confirmed {
-		return nil, &apiErr{Code: http.StatusConflict, Msg: "the backup file already exists; confirm to overwrite it", Extra: map[string]any{"exists": true}}
 	}
 	if err := ss.jobSlot(); err != nil {
 		return nil, err

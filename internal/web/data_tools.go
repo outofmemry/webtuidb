@@ -162,8 +162,8 @@ func (s *Server) dataDiff(ss *session, r *http.Request) (any, error) {
 	for _, k := range req.PK {
 		sort = append(sort, db.Sort{Column: k})
 	}
-	read := func(ref db.ObjRef) (*db.Result, error) {
-		return ss.o.Sess.Rows(ctx, db.RowQuery{ObjRef: ref, Sort: sort, Columns: req.Columns, Limit: limit})
+	read := func(ref db.ObjRef) (*db.Result, error) { // limit+1, as the TUI: a table of exactly limit rows is whole
+		return ss.o.Sess.Rows(ctx, db.RowQuery{ObjRef: ref, Sort: sort, Columns: req.Columns, Limit: limit + 1})
 	}
 	a, err := read(req.From)
 	if err != nil {
@@ -174,9 +174,8 @@ func (s *Server) dataDiff(ss *session, r *http.Request) (any, error) {
 		return nil, bad("%v", err)
 	}
 	// A table cut at the row limit would show its unread rows as missing and plan DELETEs for them.
-	truncated := len(a.Rows) >= limit || len(b.Rows) >= limit
-	if truncated {
-		return nil, bad("a table has %d rows or more, the row limit: raise the limit or diff a smaller table", limit)
+	if len(a.Rows) > limit || len(b.Rows) > limit {
+		return nil, bad("a table has more than %d rows, the row limit: raise the limit or diff a smaller table", limit)
 	}
 	changes, err := tools.DataDiffChecked(a, b, req.PK)
 	if err != nil {
@@ -186,15 +185,18 @@ func (s *Server) dataDiff(ss *session, r *http.Request) (any, error) {
 		changes[i].ObjRef = req.From
 	}
 	if len(changes) == 0 {
-		return map[string]any{"changes": 0, "truncated": truncated, "statements": []stmtJSON{}}, nil
+		return map[string]any{"changes": 0, "statements": []stmtJSON{}}, nil
 	}
 	stmts, err := ss.o.Sess.Plan(changes)
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	plan, _ := ss.storePlan(stmts, "", "")
+	plan, err := ss.storePlan(stmts, "", "") // a read-only connection refuses here (403), not with a nil-map panic
+	if err != nil {
+		return nil, err
+	}
 	out := plan.(map[string]any)
-	out["changes"], out["truncated"] = len(changes), truncated
+	out["changes"] = len(changes)
 	return out, nil
 }
 
@@ -251,7 +253,10 @@ func (s *Server) fakeRows(ss *session, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	plan, _ := ss.storePlan(stmts, "", "")
+	plan, err := ss.storePlan(stmts, "", "")
+	if err != nil {
+		return nil, err
+	}
 	out := plan.(map[string]any)
 	out["seed"] = req.Seed
 	return out, nil

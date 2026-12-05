@@ -6,6 +6,9 @@ import (
 )
 
 func (s *Server) getTabs(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	c := r.URL.Query().Get("conn")
 	if c == "" {
 		return nil, bad("conn is required")
@@ -18,6 +21,9 @@ func (s *Server) getTabs(r *http.Request) (any, error) {
 }
 
 func (s *Server) putTabs(r *http.Request) (any, error) {
+	if err := s.needState(); err != nil { // no state store: an error, not a nil-pointer panic
+		return nil, err
+	}
 	c := r.URL.Query().Get("conn")
 	if c == "" {
 		return nil, bad("conn is required")

@@ -109,6 +109,12 @@ func (s *Server) newSession(ctx context.Context, c config.Connection) (*session,
 		planSrc: map[string]string{}, planOrig: map[string]string{}, jobs: map[string]*job{}, lastUsed: time.Now(),
 	}
 	s.mu.Lock()
+	full := len(s.sessions) >= maxSessions
+	s.mu.Unlock()
+	if full { // free sessions idle for 10 minutes now instead of making everyone wait for the hourly reaper
+		s.reapOnce(10 * time.Minute)
+	}
+	s.mu.Lock()
 	if len(s.sessions) >= maxSessions {
 		s.mu.Unlock()
 		o.Close()
@@ -257,7 +263,7 @@ func (s *Server) withSession(h sessHandler) handler {
 // times query_timeout_secs and one hour), so a vanished client cannot leave a query running forever.
 func (ss *session) ctxNoTimeout(r *http.Request) (context.Context, context.CancelFunc) {
 	limit := time.Hour
-	if n := ss.srv.o.Cfg.General.QueryTimeoutSecs; n > 0 && time.Duration(n)*10*time.Second > limit {
+	if n := ss.srv.cfg().General.QueryTimeoutSecs; n > 0 && time.Duration(n)*10*time.Second > limit {
 		limit = time.Duration(n) * 10 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
@@ -273,7 +279,7 @@ func (ss *session) ctxNoTimeout(r *http.Request) (context.Context, context.Cance
 
 // ctx applies the configured query timeout on top of the request context.
 func (ss *session) ctx(r *http.Request) (context.Context, context.CancelFunc) {
-	if n := ss.srv.o.Cfg.General.QueryTimeoutSecs; n > 0 {
+	if n := ss.srv.cfg().General.QueryTimeoutSecs; n > 0 {
 		return context.WithTimeout(r.Context(), time.Duration(n)*time.Second)
 	}
 	return context.WithCancel(r.Context())
@@ -306,9 +312,9 @@ func (ss *session) readOnlyViolation(stmts []db.Statement) error {
 func (ss *session) rowLimit() int {
 	st := ss.srv.o.State
 	if st == nil {
-		return ss.srv.o.Cfg.General.RowLimit
+		return ss.srv.cfg().General.RowLimit
 	}
-	return st.RowLimit(ss.conn.Name, ss.srv.o.Cfg.General.RowLimit)
+	return st.RowLimit(ss.conn.Name, ss.srv.cfg().General.RowLimit)
 }
 
 // put stores a result and evicts the oldest beyond maxCachedResults.

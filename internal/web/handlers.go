@@ -44,8 +44,9 @@ func (s *Server) meta(r *http.Request) (any, error) {
 		"passwordCmdPresets": config.PasswordCmdPresets(),
 		"version":            s.o.Version,
 		"keymap":             map[string]any{"prefix": km.Prefix, "bindings": km.All()},
-		"pluginConflicts":    nonNil(conflicts), // plugin shortcuts that were skipped (a clash); never an error
-		"login":              c.Web.Password != "",
+		"pluginConflicts":    nonNil(conflicts),          // plugin shortcuts that were skipped (a clash); never an error
+		"login":              s.o.Cfg.Web.Password != "", // the startup value: login and cookie auth use it too (a password change needs a restart)
+		"secure":             s.o.Secure,                 // a token is required; with neither this nor login there is nothing to log out of
 		"query_timeout_secs": c.General.QueryTimeoutSecs, // the client prompts keep waiting / cancel after this; /exec has no hard timeout
 		"rowLimit":           c.General.RowLimit,         // /rows and /exec clamp every limit to this (a connection's override is in its session info)
 		"export":             map[string]any{"filename": c.Export.Filename, "header": c.Export.Header},
@@ -59,7 +60,9 @@ func (s *Server) meta(r *http.Request) (any, error) {
 func (s *Server) getConns(r *http.Request) (any, error) {
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
-	s.reloadConns()
+	if err := s.reloadConns(); err != nil { // not the old list as if nothing were wrong
+		return nil, &apiErr{Code: http.StatusConflict, Msg: "connections.toml could not be read: " + err.Error()}
+	}
 	s.setStamp(r)
 	type connOut struct {
 		config.Connection
@@ -494,6 +497,9 @@ func (s *Server) rows(ss *session, r *http.Request) (any, error) {
 		out.Editable = true
 		out.ResultID = ss.put(&cached{ref: req.Ref, cols: cols, res: res})
 	}
+	if cerr != nil { // "no primary key" and "the column details failed" must not look the same
+		out.Message = "column details could not be read (" + cerr.Error() + "), so rows cannot be edited here"
+	}
 	return out, nil
 }
 
@@ -514,6 +520,9 @@ func (s *Server) count(ss *session, r *http.Request) (any, error) {
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
+	}
+	if req.Ref.Name == "" { // as /rows
+		return nil, bad("ref.name is required")
 	}
 	ctx, cancel := ss.ctx(r)
 	defer cancel()
@@ -622,7 +631,12 @@ func (s *Server) execPrep(ss *session, r *http.Request) (stmts []db.Stmt, limit 
 }
 
 // execOne runs one statement; a failure is the item's Error, not a request error.
-func (ss *session) execOne(r *http.Request, sess db.Session, st db.Stmt, limit int) execItem {
+// maxEditablePerBatch caps how many results one batch caches as editable: the cache holds maxCachedResults, and a long
+// script of SELECTs must not evict the result a table tab's staged edits point at.
+const maxEditablePerBatch = 10
+
+// execOne runs one statement; editable says whether an editable SELECT may be cached for edits (false for a summary).
+func (ss *session) execOne(r *http.Request, sess db.Session, st db.Stmt, limit int, editable bool) execItem {
 	ctx, cancel := ss.ctxNoTimeout(r) // the client's keep-waiting/cancel prompt replaces the hard timeout
 	start := time.Now()
 	res, err := sess.Exec(ctx, st.Text, limit)
@@ -630,11 +644,14 @@ func (ss *session) execOne(r *http.Request, sess db.Session, st db.Stmt, limit i
 	item := execItem{Stmt: st.Text, Label: st.Label}
 	if err != nil {
 		item.Error = err.Error()
+		item.DurationMs = time.Since(start).Milliseconds() // a failed statement took time too (the summary adds it up)
 		ss.srv.con.add(ss.conn.Name, "ERROR: "+err.Error()+"\n"+st.Text)
 		return item
 	}
 	item.resultJSON = toJSON(res, nil)
-	ss.editableResult(r.Context(), sess, st.Text, res, &item.resultJSON)
+	if editable {
+		ss.editableResult(r.Context(), sess, st.Text, res, &item.resultJSON)
+	}
 	item.NoticeID = ss.putNotice(res.Message)
 	if !db.IsReadOnly(ss.o.Sess.Caps().Dialect, st.Text) {
 		ss.clearColCache() // DDL may have changed table structure
@@ -651,13 +668,14 @@ func (s *Server) exec(ss *session, r *http.Request) (any, error) {
 	var out []execItem
 	var ran []string
 	if len(stmts) > summarizeOver {
-		out = []execItem{ss.runSummary(r, sess, stmts, limit)}
-		for _, st := range stmts {
+		it, n := ss.runSummary(r, sess, stmts, limit)
+		out = []execItem{it}
+		for _, st := range stmts[:n] { // only what ran decides the pin and transaction state
 			ran = append(ran, st.Text)
 		}
 	} else {
-		for _, st := range stmts {
-			item := ss.execOne(r, sess, st, limit)
+		for i, st := range stmts {
+			item := ss.execOne(r, sess, st, limit, i < maxEditablePerBatch)
 			out, ran = append(out, item), append(ran, st.Text)
 			if item.Error != "" && ss.srv.o.Cfg.Editor.ReturnOnError {
 				break // otherwise later statements still run, each with its own error tab
@@ -825,10 +843,27 @@ func (s *Server) apply(ss *session, r *http.Request) (any, error) {
 	// cancellation, but bound it so a lock wait cannot wedge the session forever
 	actx, acancel := context.WithTimeout(context.WithoutCancel(r.Context()), applyTimeout)
 	defer acancel()
+	go func() { // closing the session cancels the commit (the driver rolls it back) before the pool goes away under it
+		select {
+		case <-ss.stop:
+			acancel()
+		case <-actx.Done():
+		}
+	}()
 	if err := ss.o.Sess.Apply(actx, stmts); err != nil {
-		return nil, &apiErr{Code: http.StatusBadRequest, Msg: err.Error(), Extra: map[string]any{
-			"partial": !ss.o.Sess.Caps().Transactions || hasDDL(stmts),
-		}}
+		partial := !ss.o.Sess.Caps().Transactions || hasDDL(stmts)
+		if !partial { // rolled back as a whole: the same plan can be sent again
+			ss.mu.Lock()
+			ss.plans[req.PlanID] = stmts
+			if src != "" {
+				ss.planSrc[req.PlanID] = src
+			}
+			if orig != "" {
+				ss.planOrig[req.PlanID] = orig
+			}
+			ss.mu.Unlock()
+		}
+		return nil, &apiErr{Code: http.StatusBadRequest, Msg: err.Error(), Extra: map[string]any{"partial": partial}}
 	}
 	dur := time.Since(start)
 	for i, st := range stmts {

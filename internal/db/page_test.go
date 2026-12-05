@@ -12,6 +12,7 @@ func TestPageStatement(t *testing.T) {
 		{"mysql", "select a from x union select a from y order by 1", ""},
 		{"mysql", "with x as (select 1) select * from x -- c", "SELECT * FROM (with x as (select 1) select * from x -- c\n) AS `webtuidb_page` LIMIT 10 OFFSET 20"},
 		{"postgres", "select * from t limit 5", ""},
+		{"postgres", "select * from (select * from t limit 5) x", "SELECT * FROM (select * from (select * from t limit 5) x\n) AS \"webtuidb_page\" LIMIT 10 OFFSET 20"},
 		{"postgres", "select * from t for update", ""},
 		{"postgres", "select 1; select 2", ""},
 		{"postgres", "delete from t", ""},

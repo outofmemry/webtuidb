@@ -36,7 +36,7 @@ func (s *Server) execPage(ss *session, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	ss.record(stmt, "editor", time.Since(start), "")
+	ss.record(req.Text, "editor", time.Since(start), "") // what the user ran, not the paging wrapper
 	out := toJSON(res, nil)
 	// pages are never editable: editableResult would cache a result nobody uses and evict live ones
 	return map[string]any{"supported": true, "result": out, "more": len(res.Rows) >= req.Limit}, nil

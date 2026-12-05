@@ -32,8 +32,8 @@ func (s *Server) setColor(ss *session, r *http.Request) (any, error) {
 	ss.mu.Unlock()
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
-	if s.reloadConns() != nil { // connections.toml does not parse: keep the file as it is
-		return ss.info(), nil
+	if err := s.reloadConns(); err != nil { // connections.toml does not parse: the file is left alone, and the answer says so
+		return nil, &apiErr{Code: http.StatusConflict, Msg: "the colour changed for this session only: connections.toml could not be read (" + err.Error() + ")"}
 	}
 	for i, c := range s.o.Conns {
 		if c.Name == ss.conn.Name && c.Source == "" {

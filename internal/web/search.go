@@ -61,7 +61,7 @@ func (s *Server) searchStart(ss *session, r *http.Request) (any, error) {
 	}
 	j := &job{kind: "search", title: fmt.Sprintf("Search for %q", req.Value), paused: new(atomic.Bool)}
 	for _, ob := range objs {
-		if ob.Kind == db.KindTable && (len(only) == 0 || only[ob.Name]) {
+		if ob.Kind == db.KindTable && (len(only) == 0 || (only[ob.Name] || only[ob.Schema+"."+ob.Name])) {
 			j.total++
 		}
 	}

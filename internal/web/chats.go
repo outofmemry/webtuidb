@@ -50,8 +50,26 @@ func (s *Server) chatGet(ss *session, r *http.Request) (any, error) {
 		}
 		return nil, err
 	}
-	return ch, nil
+	// a reopened chat gets the same blocks a fresh reply has, so Run knows which SQL only reads
+	type msgOut struct {
+		store.ChatMessage
+		Blocks []sqlBlock `json:"blocks,omitempty"`
+	}
+	out := struct {
+		*store.Chat
+		Messages []msgOut `json:"Messages"`
+	}{Chat: ch, Messages: []msgOut{}}
+	for _, m := range ch.Messages {
+		o := msgOut{ChatMessage: m}
+		if m.Role == "assistant" {
+			o.Blocks = sqlBlocks(ss.o.Sess.Caps().Dialect, m.Content)
+		}
+		out.Messages = append(out.Messages, o)
+	}
+	return out, nil
 }
+
+const maxChatBytes = 16 << 20
 
 func (s *Server) chatPut(ss *session, r *http.Request) (any, error) {
 	id := r.PathValue("cid")
@@ -65,6 +83,12 @@ func (s *Server) chatPut(ss *session, r *http.Request) (any, error) {
 	ch.ID = id // the URL names the chat, whatever the body says
 	if len(ch.Messages) > 2000 {
 		return nil, bad("a chat holds at most 2000 messages")
+	}
+	size := 0
+	for _, m := range ch.Messages {
+		if size += len(m.Content); size > maxChatBytes {
+			return nil, bad("a chat holds at most %d MB of text", maxChatBytes>>20)
+		}
 	}
 	if err := s.chats().Save(ss.conn.Name, &ch); err != nil {
 		return nil, err

@@ -35,8 +35,10 @@ type Queries struct {
 }
 
 // AddDir lists the .sql files under path beside the main folder, read-only ([queries] shared_dirs).
-// A relative path or "~" is made absolute, since shared queries are addressed by absolute path.
+// $VAR / ${VAR} are expanded as in the other path settings; a relative path or "~" is made absolute, since shared
+// queries are addressed by absolute path.
 func (s *Queries) AddDir(path string) {
+	path = os.ExpandEnv(path)
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
 			path = filepath.Join(home, path[1:])
@@ -329,4 +331,15 @@ func Keywords(qs []Query) map[string]Query {
 		}
 	}
 	return m
+}
+
+// Owns reports whether the absolute path p lies in the queries folder or a shared folder.
+func (s *Queries) Owns(p string) bool {
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	if r, err := filepath.Rel(s.Root, p); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return true
+	}
+	return s.sharedAbs(p)
 }

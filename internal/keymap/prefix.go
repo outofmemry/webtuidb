@@ -162,9 +162,19 @@ func lostWarnings(bindings, lost []Binding, by map[string]Binding) []string {
 		if u.NoPrefix {
 			k = "-n " + k
 		}
+		var left []string // the keys a still has: "now unbound" would be false while one remains
+		for _, b := range bindings {
+			if b.Action == a {
+				d := Display(b.Key)
+				if b.NoPrefix {
+					d = "-n " + d
+				}
+				left = append(left, d)
+			}
+		}
 		msg := fmt.Sprintf("[keys] %s = %q takes the key from %s (%s); %s is now unbound", u.Action, k, a, where, a)
-		if hasAction(bindings, a) {
-			msg += " in " + where
+		if len(left) > 0 {
+			msg = fmt.Sprintf("[keys] %s = %q takes the key from %s (%s); %s keeps %s", u.Action, k, a, where, a, strings.Join(left, ", "))
 		}
 		out = append(out, msg)
 	}
