@@ -54,9 +54,14 @@ func (w *welcome) renameGroup(g string) tea.Cmd {
 		if to == "" || to == g {
 			return nil
 		}
+		for _, c := range w.a.d.Conns { // as on the web: a half-moved group is worse than no move
+			if c.Source != "" && inGroup(c, g) {
+				return w.a.fail(fmt.Errorf("some connections in this group come from a connection source file (%s): edit that file to move them", c.Source))
+			}
+		}
 		n := 0
 		for i, c := range w.a.d.Conns {
-			if c.Source == "" && inGroup(c, g) { // connections from a [[source]] folder belong to their own file
+			if inGroup(c, g) {
 				w.a.d.Conns[i].Group = to + strings.TrimPrefix(c.Group, g)
 				n++
 			}
@@ -70,6 +75,11 @@ func (w *welcome) renameGroup(g string) tea.Cmd {
 }
 
 func (w *welcome) deleteGroup(g string) tea.Cmd {
+	for _, c := range w.a.d.Conns { // as on the web: refuse rather than leave the group behind with part of it
+		if c.Source != "" && inGroup(c, g) {
+			return w.a.fail(fmt.Errorf("some connections in this group come from a connection source file (%s): edit that file to remove them", c.Source))
+		}
+	}
 	var gone []string
 	for _, c := range w.a.d.Conns {
 		if c.Source == "" && inGroup(c, g) {
@@ -82,7 +92,7 @@ func (w *welcome) deleteGroup(g string) tea.Cmd {
 			if !slices.Contains(gone, ws.conn.Name) {
 				continue
 			}
-			if ws.applying {
+			if ws.applying || ws.jobCancel != nil { // a running import/export/backup is cut off like a commit
 				applying = append(applying, ws.conn.Name)
 			} else if ws.dirty() {
 				dirty = append(dirty, ws.conn.Name)
@@ -129,7 +139,7 @@ func (w *welcome) deleteGroup(g string) tea.Cmd {
 	})
 	f.validate = func(v map[string]string) error {
 		if _, applying := openWarn(); len(applying) > 0 {
-			return fmt.Errorf("%s is still sending a change: wait for it to finish", strings.Join(applying, ", "))
+			return fmt.Errorf("%s is still sending a change or running a background job: wait for it to finish", strings.Join(applying, ", "))
 		}
 		if v["confirm"] != g {
 			return fmt.Errorf("type “%s” to confirm", g)

@@ -59,12 +59,19 @@ func (a *App) passesSlowPrompt(m wsMsg) bool {
 }
 
 // fileDirty: the tab was opened from a .sql file and its text differs from the file.
-// shortcut: with split_down the file is compared with the focused editor only.
-func (t *queryTab) fileDirty() bool { return t.file != "" && t.ed.Text() != t.fileText }
+func (t *queryTab) fileDirty() bool { return t.file != "" && t.fileEditor().Text() != t.fileText }
 
-// writeBack saves the editor to the file the tab came from.
+// fileEditor is the pane holding the file's text: after split_down the focused pane is a scratch editor.
+func (t *queryTab) fileEditor() *Editor {
+	if t.fileEd != nil {
+		return t.fileEd
+	}
+	return t.ed
+}
+
+// writeBack saves the file's editor (not the focused scratch pane) to the file the tab came from.
 func (t *queryTab) writeBack() error {
-	text := t.ed.Text()
+	text := t.fileEditor().Text()
 	if err := writeFile(t.file, text); err != nil {
 		return err
 	}
@@ -106,7 +113,7 @@ func (t *queryTab) askSave(then func() tea.Cmd) {
 					return t.ws.a.fail(err)
 				}
 			case "discard":
-				t.fileText = t.ed.Text() // asked once: quitting does not ask again
+				t.fileText = t.fileEditor().Text() // asked once: quitting does not ask again
 			default:
 				return nil
 			}

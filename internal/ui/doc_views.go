@@ -447,6 +447,7 @@ type quickLookDlg struct {
 	onSave   func([]byte) tea.Cmd // set when the cell can be written back
 	info     string               // header line of a binary cell: size, "image/png 640×480", "PDF, 12 bytes"
 	note     string               // footer line under it
+	full     string               // the whole value when text was truncated for display: c copies this
 }
 
 // quickLookMax caps what quick look formats: a huge cell would be wrapped and pretty-printed per frame.
@@ -454,8 +455,9 @@ const quickLookMax = 256 << 10
 
 func newQuickLook(title, text string) *quickLookDlg {
 	if len(text) > quickLookMax {
+		full := text
 		text = text[:quickLookMax] + fmt.Sprintf("\n… truncated (%d bytes in total; c copies everything)", len(text))
-		return &quickLookDlg{title: "Quick look: " + title, text: text, raw: true}
+		return &quickLookDlg{title: "Quick look: " + title, text: text, raw: true, full: full}
 	}
 	q := &quickLookDlg{title: "Quick look: " + title, text: text}
 	if t := strings.TrimSpace(text); len(t) > 1 && (t[0] == '{' || t[0] == '[') {
@@ -478,6 +480,9 @@ func (q *quickLookDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 	case "esc", "q":
 		return nil, nil
 	case "c":
+		if q.full != "" {
+			return q, setClip(q.full)
+		}
 		return q, setClip(q.shown())
 	case "r":
 		if q.tree != nil {
@@ -504,7 +509,7 @@ func (q *quickLookDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 	case "h", "b", "t": // binary display: hex dump / base64 / text
 		if q.a != nil && q.isBytes {
 			q.enc = map[string]string{"h": "Hex dump", "b": "Base64", "t": "UTF-8"}[key]
-			q.text = decodeAs(q.rawBytes, q.enc)
+			q.text, q.full = decodeAs(q.rawBytes, q.enc), ""
 			q.tree, q.raw, q.lines, q.top = nil, true, nil, 0
 			return q, nil
 		}

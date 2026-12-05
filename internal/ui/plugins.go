@@ -128,6 +128,9 @@ func (h sessionHost) Query(ctx context.Context, sql string) ([]string, [][]strin
 	if err != nil {
 		return nil, nil, err
 	}
+	if res.Truncated { // a partial result would look complete to the plugin and to whatever it does with it
+		return nil, nil, fmt.Errorf("the query returned more than 1000 rows; add a LIMIT or aggregate in SQL")
+	}
 	var cols []string
 	for _, c := range res.Columns {
 		cols = append(cols, c.Name)

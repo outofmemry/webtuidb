@@ -40,10 +40,27 @@ func TestClipboardKeepsNumbersAndRoundTripsFormulas(t *testing.T) {
 	if v := clipValue("'=1+1"); v != "=1+1" {
 		t.Errorf("paste strips one quote: %v", v)
 	}
-	if v := clipValue("''=1"); v != "''=1" {
-		t.Errorf("only before a formula char: %v", v)
+	if v := clipValue("''=1"); v != "'=1" { // clipCell copies the value '=1 as ''=1 (P1-015)
+		t.Errorf("one added quote is stripped: %v", v)
 	}
 	if v := clipValue("'abc"); v != "'abc" {
 		t.Errorf("ordinary quote kept: %v", v)
+	}
+}
+
+// P1-015/P1-017/P1-018: copy then paste gives back the same cells.
+func TestClipRoundTrip(t *testing.T) {
+	old := copyCSV
+	defer func() { copyCSV = old }()
+	copyCSV.Delimiter = ";"
+	g := &Grid{Editable: true, Cols: []gridCol{{Name: "id"}, {Name: "name"}}, Rows: []*gridRow{{Cur: []any{"1", "'=foo"}}}}
+	clip := g.FormatRect(0, 0, 0, 1, FmtCSVHeader, "t")
+	n := len(g.Rows)
+	g.PasteRows(ParseClip(clip))
+	if len(g.Rows) != n+1 {
+		t.Fatalf("pasted %d rows from %q", len(g.Rows)-n, clip)
+	}
+	if got := g.Rows[n].Cur; got[0] != "1" || got[1] != "'=foo" {
+		t.Fatalf("round trip %q -> %q", clip, got)
 	}
 }

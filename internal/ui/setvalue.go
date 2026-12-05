@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -38,8 +39,7 @@ func (a *App) pickSetValue(g *Grid, v any) tea.Cmd {
 			if tm := strings.TrimSpace(m["time"]); tm != "" {
 				lit += " " + tm
 			}
-			g.SetCell(lit)
-			return nil
+			return a.setOrSay(g, lit)
 		})
 		f.validate = func(m map[string]string) error {
 			if _, err := time.Parse(time.DateOnly, strings.TrimSpace(m["date"])); err != nil {
@@ -54,34 +54,50 @@ func (a *App) pickSetValue(g *Grid, v any) tea.Cmd {
 		}
 		a.push(f)
 	case setValueExpr:
-		a.push(newForm("Advanced: SQL expression", []formField{{Key: "expr", Label: "Expression", Kind: fText, Hint: "e.g. now() + interval '1 day'"}}, func(m map[string]string) tea.Cmd {
-			if e := strings.TrimSpace(m["expr"]); e != "" {
-				if err := checkExpr(e); err != nil {
-					return a.fail(err)
-				}
-				g.SetCell(db.Expr(e))
+		f := newForm("Advanced: SQL expression", []formField{{Key: "expr", Label: "Expression", Kind: fText, Hint: "e.g. now() + interval '1 day'"}}, func(m map[string]string) tea.Cmd {
+			e := strings.TrimSpace(m["expr"])
+			if err := checkExpr(e); err != nil {
+				return a.fail(err)
+			}
+			return a.setOrSay(g, db.Expr(e))
+		})
+		f.validate = func(m map[string]string) error {
+			if strings.TrimSpace(m["expr"]) == "" {
+				return fmt.Errorf("enter an expression, or Esc to cancel")
 			}
 			return nil
-		}))
+		}
+		a.push(f)
 	case setValueFile:
 		a.push(newForm("Add a file", []formField{{Key: "path", Label: "File", Kind: fText}}, func(m map[string]string) tea.Cmd {
 			path := strings.TrimSpace(m["path"])
-			st, err := os.Stat(path)
-			switch {
-			case err != nil:
-				return a.fail(err)
-			case st.Size() > maxCellFile:
-				return a.fail(fmt.Errorf("%s is %d MB: files over %d MB are not loaded into a cell", path, st.Size()>>20, maxCellFile>>20))
-			}
-			b, err := os.ReadFile(path)
+			fh, err := os.Open(path)
 			if err != nil {
 				return a.fail(err)
 			}
-			g.SetCell(b)
+			defer fh.Close()
+			b, err := io.ReadAll(io.LimitReader(fh, maxCellFile+1)) // the cap holds even if the file grows after a size check
+			switch {
+			case err != nil:
+				return a.fail(err)
+			case len(b) > maxCellFile:
+				return a.fail(fmt.Errorf("%s is over %d MB: such files are not loaded into a cell", path, maxCellFile>>20))
+			}
+			if !g.SetCell(b) {
+				return a.say("this grid is read-only: nothing was set")
+			}
 			return a.say("loaded %d bytes from %s", len(b), path)
 		}))
 	default:
-		g.SetCell(v)
+		return a.setOrSay(g, v)
+	}
+	return nil
+}
+
+// setOrSay sets the cursor cell, or says why it cannot (a read-only grid, a deleted row).
+func (a *App) setOrSay(g *Grid, v any) tea.Cmd {
+	if !g.SetCell(v) {
+		return a.say("this cell cannot be edited (read-only result or deleted row)")
 	}
 	return nil
 }

@@ -93,7 +93,7 @@ type tableTab struct {
 }
 
 func newTableTab(ws *Workspace, id int, ref db.ObjRef) *tableTab {
-	t := &tableTab{ws: ws, id: id, ref: ref, grid: &Grid{}, limit: ws.a.d.Cfg.General.RowLimit, hidden: map[string]bool{}}
+	t := &tableTab{ws: ws, id: id, ref: ref, grid: &Grid{Dialect: ws.caps.Dialect}, limit: ws.a.d.Cfg.General.RowLimit, hidden: map[string]bool{}}
 	t.grid.Editable = ref.Kind == db.KindTable
 	t.grid.NoStripes, t.grid.DecodeSpatial = !ws.a.d.Cfg.Table.AlternatingRows, ws.a.d.Cfg.Table.DecodeSpatial
 	cfg := ws.a.d.Cfg.Table
@@ -387,6 +387,10 @@ func (t *tableTab) Handle(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 		}
+		if m.seq != 0 && m.seq != t.seq { // a newer load asked for columns too: older metadata must not win (PK flags drive editing)
+			return nil
+		}
+		t.ws.meta[m.ref] = m.cols
 		t.cols = m.cols
 		t.pruneHidden()
 		t.applyDefaultSort()
@@ -440,6 +444,9 @@ func (t *tableTab) Handle(msg tea.Msg) tea.Cmd {
 		}
 		if m.err == nil {
 			t.ddlBase = m.ddl
+			if strings.TrimSpace(m.ddl) == "" { // "" means "still loading" to the view
+				t.ddlBase = "-- the server returned no DDL for this object"
+			}
 		} else {
 			t.ddlBase = "-- " + m.err.Error()
 		}
@@ -704,13 +711,17 @@ func (t *tableTab) quickLook() tea.Cmd {
 
 // ---- actions ----------------------------------------------------------------------------
 
+// keepsEdit are actions that only look or move panes around: an open cell editor stays open for them.
+var keepsEdit = map[string]bool{"help": true, "toggle_console": true, "toggle_sidebar": true, "toggle_row_detail": true,
+	"toggle_panels": true, "jobs": true, "connection_details": true, "open_anything": true, "console": true}
+
 func (t *tableTab) Action(name string) (bool, tea.Cmd) {
 	// A prefix action while a cell editor is open saves that edit first (like clicking elsewhere);
 	// otherwise add_row & co would act on a half-typed cell.
-	if t.view == viewData && t.grid.Editing() {
+	if t.view == viewData && t.grid.Editing() && !keepsEdit[name] {
 		t.grid.FinishEdit(true)
 	}
-	if g := t.editGrid(); t.view != viewData && g != nil && g.Editing() {
+	if g := t.editGrid(); t.view != viewData && g != nil && g.Editing() && !keepsEdit[name] {
 		g.FinishEdit(true)
 	}
 	g := t.grid
@@ -833,7 +844,7 @@ func (t *tableTab) Action(name string) (bool, tea.Cmd) {
 	case "last_row":
 		g.GoRow(len(g.Rows)-1, false)
 	case "next_page":
-		if t.loadedRows >= t.limit {
+		if t.hasNextPage() {
 			return true, t.guard(func() tea.Cmd {
 				t.offset += t.limit
 				t.toTop = true
@@ -1292,15 +1303,15 @@ func (t *tableTab) footer(th Theme, W int) string {
 				total = th.Dim.Render("≈") + total // an estimate from the planner; C-d # counts exactly
 			}
 		}
-		first := t.offset + 1
-		if t.loadedRows == 0 {
-			first = 0
+		if t.loadedRows == 0 { // not "rows 0–0 of 0"
+			parts = append(parts, th.Dim.Render("No rows")) // the web footer says the same
+		} else {
+			parts = append(parts, th.Dim.Render("rows ")+th.Bold.Render(fmt.Sprintf("%d–%d", t.offset+1, t.offset+t.loadedRows))+th.Dim.Render(" of ")+total)
 		}
-		parts = append(parts, th.Dim.Render("rows ")+th.Bold.Render(fmt.Sprintf("%d–%d", first, t.offset+t.loadedRows))+th.Dim.Render(" of ")+total)
 		if d := t.took.Round(time.Millisecond); d > 0 {
 			parts = append(parts, th.Dim.Render(d.String()))
 		}
-		if t.offset > 0 || t.loadedRows >= t.limit {
+		if t.offset > 0 || t.hasNextPage() {
 			parts = append(parts, th.chips(t.keyFor("page_settings"), "pages"))
 		}
 		right = strings.Join(parts, th.Dim.Render(" · "))
@@ -1356,4 +1367,13 @@ func prettyValue(s string) string {
 		return out
 	}
 	return s
+}
+
+// hasNextPage: the page filled the limit and, when the exact count is known, rows remain after it
+// (a table of exactly limit rows has no empty second page).
+func (t *tableTab) hasNextPage() bool {
+	if t.loadedRows < t.limit {
+		return false
+	}
+	return !(t.counted && t.count.Exact && int64(t.offset+t.loadedRows) >= t.count.N)
 }

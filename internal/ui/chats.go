@@ -101,6 +101,9 @@ func (w *Workspace) assistantHistory() tea.Cmd {
 			if err := cs.Delete(conn, id); err != nil {
 				return w.a.fail(err)
 			}
+			if c := w.panes.curChat; c != nil && c.ID == id { // the open chat: detach it, or the next reply writes the file back
+				w.panes.curChat = nil
+			}
 			p.refresh()
 			return nil
 		}})

@@ -31,14 +31,14 @@ func (a *App) closeOthers() tea.Cmd {
 		if w == cur {
 			continue
 		}
-		if w.applying { // closing would cancel a commit half way
+		if w.applying || w.jobCancel != nil { // closing would cut a commit or an import/export/backup off half way
 			applying++
 		} else if w.dirty() {
 			dirty++
 		}
 	}
 	if applying > 0 {
-		return a.say("%d connection(s) still sending a change: wait for it to finish before closing the others", applying)
+		return a.say("%d connection(s) still sending a change or running a background job: wait for it (or cancel it) before closing the others", applying)
 	}
 	do := func() tea.Cmd {
 		n := len(a.wss) - 1

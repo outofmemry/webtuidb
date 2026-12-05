@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -41,7 +42,7 @@ func (t *queryTab) bindAs(stmts []db.Stmt, vals map[string]string, format string
 			if t.unbound == nil {
 				t.unbound = map[string]string{}
 			}
-			t.unbound[s.Text] = typed
+			t.unbound[unboundKey(s)] = typed
 		}
 		out[i] = s
 	}
@@ -49,12 +50,16 @@ func (t *queryTab) bindAs(stmts []db.Stmt, vals map[string]string, format string
 }
 
 // typed is the statement as the user wrote it, before variable values were substituted (what history records).
-func (t *queryTab) typed(bound string) string {
-	if s, ok := t.unbound[bound]; ok {
+func (t *queryTab) typed(bound db.Stmt) string {
+	if s, ok := t.unbound[unboundKey(bound)]; ok {
 		return s
 	}
-	return bound
+	return bound.Text
 }
+
+// unboundKey keys a bound statement by its place in the batch too: two statements that bind to the same
+// text (select :x with x=1, and a literal select 1) must not share one "as typed" entry.
+func unboundKey(s db.Stmt) string { return strconv.Itoa(s.Start) + "\x00" + s.Text }
 
 // formatKey names the Variables dialog's format picker among the variable fields.
 const formatKey = "\x00format"

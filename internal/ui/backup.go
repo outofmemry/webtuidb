@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -77,6 +78,8 @@ func (w *Workspace) toolPaths() tea.Cmd {
 			if p := strings.TrimSpace(v[n]); p != "" {
 				if st, err := os.Stat(p); err != nil || st.IsDir() {
 					return fmt.Errorf("%s: no such file", p)
+				} else if runtime.GOOS != "windows" && st.Mode()&0o111 == 0 {
+					return fmt.Errorf("%s is not executable (chmod +x it)", p)
 				}
 			}
 		}
@@ -202,6 +205,9 @@ func (w *Workspace) backupAction(restore bool) tea.Cmd {
 	f.submit = "Enter: continue"
 	f.hotHint = "Ctrl+t: tool paths   Ctrl+o: common options"
 	f.err = missing
+	if missing != "" { // f.err clears on the first key; the hint line stays
+		f.hotHint = "⚠ " + missing + "   ·   " + f.hotHint
+	}
 	f.hotkeys = map[string]func(map[string]string) tea.Cmd{
 		"ctrl+t": func(map[string]string) tea.Cmd { return w.toolPaths() },
 		"ctrl+o": func(v map[string]string) tea.Cmd { return w.commonOptions(f, restore, v) },
@@ -387,6 +393,9 @@ func (w *Workspace) runBackup(cmd *exec.Cmd, verb, name, out string, restore boo
 		switch {
 		case ctx.Err() != nil:
 			report(finish(false, "-- cancelled"))
+			if onFail != nil { // a cancelled restore into a new database leaves it behind too: offer the same cleanup
+				report(onFail)
+			}
 		case err != nil:
 			report(finish(false, "✗ "+err.Error()))
 			if onFail != nil {

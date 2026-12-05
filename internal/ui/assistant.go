@@ -145,8 +145,11 @@ func (t *assistantTab) send() tea.Cmd {
 	}
 	return tea.Batch(note, liveCmd(func() func() tea.Cmd {
 		defer cancel()
-		key, kerr := config.ResolveAIKey(cfg)              // may run api_key_cmd: keep it off the UI loop
-		if kerr == nil && key == "" && cfg.BaseURL == "" { // a local OpenAI-compatible server needs no key
+		key, kerr := config.ResolveAIKey(cfg) // may run api_key_cmd: keep it off the UI loop
+		if cfg.BaseURL != "" && kerr != nil { // a local OpenAI-compatible server needs no key: a failing api_key_cmd is not fatal
+			key, kerr = "", nil
+		}
+		if kerr == nil && key == "" && cfg.BaseURL == "" {
 			kerr = errNoAIKey
 		}
 		if kerr != nil {
@@ -346,6 +349,9 @@ func (t *assistantTab) pickModel() tea.Cmd {
 	}
 	return liveCmd(func() func() tea.Cmd {
 		key, err := config.ResolveAIKey(cfg) // may run api_key_cmd: keep it off the UI loop
+		if cfg.BaseURL != "" && err != nil { // as in send: a local server needs no key
+			key, err = "", nil
+		}
 		var ids []string
 		if err == nil {
 			ids, err = openAIModels(cfg, key)
@@ -395,7 +401,7 @@ func openAIModels(cfg config.AI, key string) ([]string, error) {
 // messages lists the conversation, newest first: Enter resends a question (copies an answer), c copies, d deletes.
 func (t *assistantTab) messages() tea.Cmd {
 	w := t.ws
-	p := &pickerDlg{title: "Assistant messages", hint: "Enter: resend (copy an answer)   c: copy   d: delete   Esc: close", empty: "no messages yet"}
+	p := &pickerDlg{title: "Assistant messages", hint: "Enter: resend from here (copy an answer)   c: copy   d: delete   Esc: close", empty: "no messages yet"}
 	rebuild := func() {
 		p.items = nil
 		for i := len(w.panes.chat) - 1; i >= 0; i-- {
@@ -437,9 +443,16 @@ func (t *assistantTab) messages() tea.Cmd {
 		if t.running {
 			return w.a.say("the assistant is still answering (Esc stops it)")
 		}
-		w.panes.chat = w.panes.chat[:i] // the question and everything after it go; send asks again
-		t.in.Set(m.Content)
-		return t.send()
+		resend := func() tea.Cmd {
+			w.panes.chat = w.panes.chat[:i] // the question and everything after it go; send asks again
+			t.in.Set(m.Content)
+			return t.send()
+		}
+		if later := len(w.panes.chat) - i - 1; later > 0 { // say what is dropped before dropping it
+			w.a.push(&confirmDlg{title: "Resend this question?", lines: []string{plural(later, "later message") + " in this chat are removed."}, yes: "Resend", danger: true, onYes: resend})
+			return nil
+		}
+		return resend()
 	}
 	w.a.push(p)
 	return nil

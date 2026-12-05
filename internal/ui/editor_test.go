@@ -589,3 +589,19 @@ func TestM4EditorWrapsLongLines(t *testing.T) {
 		t.Fatal("unwrapped, the line is cut at the pane width")
 	}
 }
+
+// P2-031/P2-032: an escaped SQL quote can be typed and backspaced one character at a time.
+func TestEditorEscapedQuote(t *testing.T) {
+	e := NewEditor("postgres", EditorOpts{CloseBraces: true})
+	for _, c := range "'it''s'" {
+		e.typeRune(c)
+	}
+	if got := e.Text(); got != "'it''s'" {
+		t.Fatalf("typed %q", got)
+	}
+	e.cur.col = 4 // between the two middle quotes
+	e.handleKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got := e.Text(); got != "'it's'" {
+		t.Fatalf("backspace %q", got)
+	}
+}

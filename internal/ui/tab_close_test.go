@@ -52,3 +52,26 @@ func TestFlowFileTabAsksToSave(t *testing.T) {
 		t.Fatalf("save and close: file %q tabs %d", b, len(h.a.ws().tabs))
 	}
 }
+
+// P1-010: after split_down the focused pane is scratch; a save must not write it over the file.
+func TestFlowSplitFileTabKeepsFile(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connect()
+	path := filepath.Join(t.TempDir(), "q1.sql")
+	if err := os.WriteFile(path, []byte("select 1;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.pump(h.a.openSQLFile(path))
+	q := h.queryTab()
+	q.splitDown()
+	if q.fileDirty() {
+		t.Fatal("an empty new pane does not make the file dirty")
+	}
+	h.typeText("select 2;")
+	if err := q.writeBack(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "select 1;" {
+		t.Fatalf("file overwritten with %q", b)
+	}
+}

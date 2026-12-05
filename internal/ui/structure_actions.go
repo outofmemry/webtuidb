@@ -72,6 +72,8 @@ func (t *tableTab) structRowForm(g *Grid) tea.Cmd {
 		if row >= len(g.Rows) {
 			return nil
 		}
+		keepRow, keepCol := g.row, g.col
+		defer func() { g.row, g.col = keepRow, keepCol; g.scroll() }() // the user's place in the grid, not the last field set
 		set := func(col int, val any) {
 			if !sameValue(g.Rows[row].Cur[col], val) {
 				g.row, g.col = row, col

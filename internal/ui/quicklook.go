@@ -42,6 +42,7 @@ func decodeAs(raw []byte, enc string) string {
 		if len(raw) >= 2 && (be || raw[0] == 0xFF && raw[1] == 0xFE) {
 			raw = raw[2:]
 		}
+		odd := len(raw)%2 == 1 // a dangling byte shows as U+FFFD, not silently dropped
 		u := make([]uint16, len(raw)/2)
 		for i := range u {
 			if be {
@@ -50,6 +51,9 @@ func decodeAs(raw []byte, enc string) string {
 				u[i] = uint16(raw[2*i+1])<<8 | uint16(raw[2*i])
 			}
 		}
+		if odd {
+			return string(utf16.Decode(u)) + "�"
+		}
 		return string(utf16.Decode(u))
 	}
 	return strings.ToValidUTF8(string(raw), "�")
@@ -57,7 +61,21 @@ func decodeAs(raw []byte, enc string) string {
 
 // parseHex reads "de ad be ef" (spaces, newlines and an optional offset-free dump are fine): two digits per byte.
 func parseHex(s string) ([]byte, error) {
-	s = strings.Join(strings.Fields(s), "")
+	var parts []string
+	for _, line := range strings.Split(s, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 1 && len(f[0]) == 8 { // hexDump's "00000010" offset column: an address, not 4 bytes of data
+			pairs := true
+			for _, x := range f[1:] {
+				pairs = pairs && len(x) == 2
+			}
+			if pairs {
+				f = f[1:]
+			}
+		}
+		parts = append(parts, f...)
+	}
+	s = strings.Join(parts, "")
 	b, err := hex.DecodeString(s)
 	if err != nil { // odd length or a non-hex digit: one plain message (T-P3-17), not encoding/hex's
 		return nil, errors.New("Hex needs pairs of 0-9 a-f.")

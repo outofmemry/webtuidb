@@ -83,14 +83,15 @@ func (d *cellEditDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			if d.next == nil || strings.Contains(d.ed.Text(), "\n") {
 				break
 			}
+			var saved tea.Cmd
 			if text := d.ed.Text(); text != d.start {
-				d.onSave(text)
+				saved = d.onSave(text) // its toast ("staged …") shows as it does after C-s
 			}
 			dir := 1
 			if k.Keystroke() == "shift+tab" {
 				dir = -1
 			}
-			return nil, d.next(dir)
+			return nil, tea.Batch(saved, d.next(dir))
 		case "ctrl+s":
 			text := d.ed.Text()
 			if text == d.start {
@@ -119,15 +120,20 @@ func editCellInPopover(ws *Workspace, g *Grid) tea.Cmd {
 		g.SetCell(text)
 		return nil
 	})
-	dlg.next = func(dir int) tea.Cmd { // Tab: the neighbouring cell's popover
-		c := g.col + dir
-		if c < 0 || c >= len(g.Cols) {
-			return nil
+	dlg.next = func(dir int) tea.Cmd { // Tab: the neighbouring cell's popover, wrapping to the next row like the inline editor
+		c, r := g.col+dir, g.row
+		switch {
+		case c >= len(g.Cols):
+			c, r = 0, r+1
+		case c < 0:
+			c, r = len(g.Cols)-1, r-1
 		}
-		g.MoveField(dir)
-		if !g.Editable || g.cur() == nil || g.cur().State == rowDeleted {
-			return nil
+		if !g.Editable || r < 0 || r >= len(g.Rows) || g.Rows[r].State == rowDeleted {
+			return nil // the cursor stays where the edit was
 		}
+		g.setSelecting(false)
+		g.row, g.col = r, c
+		g.scroll()
 		return editCellInPopover(ws, g)
 	}
 	ws.a.push(dlg)

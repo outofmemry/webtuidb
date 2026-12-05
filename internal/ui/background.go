@@ -55,6 +55,8 @@ func (w *Workspace) job(label string, work func(ctx context.Context, sess db.Ses
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.jobCancel = cancel
+	w.jobSeq++
+	seq := w.jobSeq
 	je := w.addJob(label, cancel) // the jobs centre (alt+J) lists it until dismissed
 	ch, sess, start := make(chan func() tea.Cmd, 16), w.sess, time.Now()
 	go func() {
@@ -71,7 +73,12 @@ func (w *Workspace) job(label string, work func(ctx context.Context, sess db.Ses
 		stopped := err != nil && ctx.Err() != nil // decided when the work ended, not when the callback runs
 		ch <- func() tea.Cmd {
 			cancel()
-			w.jobCancel = nil
+			if w.jobSeq == seq {
+				w.jobCancel = nil
+			}
+			if w.closed { // disconnected meanwhile: no toasts or job entries for a workspace that is gone
+				return nil
+			}
 			w.log("-- "+label, time.Since(start), err)
 			switch {
 			case stopped:

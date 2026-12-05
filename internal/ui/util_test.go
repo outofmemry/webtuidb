@@ -30,6 +30,13 @@ func TestM18WordWrapKeepsWords(t *testing.T) {
 	}
 }
 
+// P1-001: a rune wider than the width must not loop forever.
+func TestWrapTextWideRuneAtWidthOne(t *testing.T) {
+	if got := wrapText("界abc", 1); strings.Join(got, "") != "界abc" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestWriteAtomicKeepsOldFileOnFailure(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "out.txt")
 	os.WriteFile(p, []byte("old"), 0o600)

@@ -53,6 +53,7 @@ type Grid struct {
 	Rows     []*gridRow
 	Editable bool
 	NewRow   func() []any // template for AddRow; nil = every cell DEFAULT
+	Dialect  string       // the connection's SQL dialect, for "Copy as INSERT" quoting ("" = postgres)
 	W, H     int
 
 	row, col             int
@@ -119,7 +120,7 @@ func (g *Grid) ToTop() { g.row, g.top, g.selecting = 0, 0, false }
 
 func autoWidth(c gridCol, rows [][]any, i int) int {
 	w := min(runeLen(c.Name)+2, 40)
-	for r := 0; r < len(rows) && r < 100; r++ {
+	for r := 0; r < len(rows) && r < 1000; r++ { // shortcut: the first 1000 rows size a column; a longer value further down is clipped
 		if i < len(rows[r]) {
 			w = max(w, min(width(cellText(rows[r][i])), 40))
 		}
@@ -618,7 +619,16 @@ func clipCell(v any) string {
 	if _, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
 		return s
 	}
+	if quotedFormula(s) {
+		return "'" + s // the apostrophes are data: clipValue strips only the one added here
+	}
 	return export.Neutralize(s)
+}
+
+// quotedFormula: s is apostrophes then a formula character (apostrophe-equals-x, two apostrophes-plus-x): the shape clipCell quotes once more.
+func quotedFormula(s string) bool {
+	k := len(s) - len(strings.TrimLeft(s, "'"))
+	return k > 0 && k < len(s) && strings.ContainsRune("=+-@\t\r", rune(s[k]))
 }
 
 // FormatRect renders rows r0..r1, cols c0..c1 in the given format.
@@ -674,14 +684,22 @@ func (g *Grid) FormatRect(r0, c0, r1, c1 int, f CopyFormat, table string) string
 		for r := r0; r <= r1; r++ {
 			b.WriteString("<tr>")
 			for c := c0; c <= c1; c++ {
-				b.WriteString("<td>" + html.EscapeString(plain(cell(r, c))) + "</td>")
+				v := ""
+				if x := cell(r, c); x != nil { // NULL is an empty cell, as on the web
+					v = html.EscapeString(plain(x))
+				}
+				b.WriteString("<td>" + v + "</td>")
 			}
 			b.WriteString("</tr>\n")
 		}
 		b.WriteString("</table>")
 	case FmtMarkdown:
 		esc := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "|", `\|`), "\n", " ") }
-		b.WriteString("| " + strings.Join(names, " | ") + " |\n|" + strings.Repeat(" --- |", len(names)) + "\n")
+		hdr := make([]string, len(names))
+		for i, n := range names {
+			hdr[i] = esc(n)
+		}
+		b.WriteString("| " + strings.Join(hdr, " | ") + " |\n|" + strings.Repeat(" --- |", len(names)) + "\n")
 		for r := r0; r <= r1; r++ {
 			b.WriteString("|")
 			for c := c0; c <= c1; c++ {
@@ -690,7 +708,10 @@ func (g *Grid) FormatRect(r0, c0, r1, c1 int, f CopyFormat, table string) string
 			b.WriteString("\n")
 		}
 	case FmtInsert:
-		d := db.PG // generic quoting; the pasted statement is meant to be edited anyway
+		d, ok := db.DialectFor(g.Dialect) // backticks on MySQL/ClickHouse, as the web does
+		if !ok {
+			d = db.PG
+		}
 		qn := make([]string, len(names))
 		for i, n := range names {
 			qn[i] = d.Quote(n)
@@ -792,7 +813,7 @@ func (g *Grid) View(th Theme, focused bool) string {
 		}
 		cell := st.Render(fit(name, c.Width))
 		if c.PK {
-			cell = th.HeaderCell.Foreground(lipgloss.Color(th.pal["warn"])).Render("⚷") + st.Render(fit(name, c.Width-1))
+			cell = th.HeaderCell.Foreground(lipgloss.Color(th.pal["accent"])).Render("⚷") + st.Render(fit(name, c.Width-1)) // the key mark in accent, as the web draws it
 		}
 		hdr.WriteString(hsep + cell)
 	}
@@ -872,6 +893,8 @@ func ParseClip(text string) [][]string {
 	if strings.Contains(text, "\t") {
 		r.Comma = '\t'
 		r.LazyQuotes = true
+	} else if d := []rune(copyCSV.Delimiter); len(d) == 1 && d[0] != '"' && d[0] != '\n' && d[0] != '\r' {
+		r.Comma = d[0] // copy rows wrote [csv] delimiter: read it back with the same one
 	}
 	recs, err := r.ReadAll()
 	if err != nil {
@@ -883,8 +906,8 @@ func ParseClip(text string) [][]string {
 // clipValue keeps pasted text as text: a cell whose value is the word NULL stays that word
 // (use Set Value > NULL for a real NULL), so a copy/paste round trip cannot change the data.
 func clipValue(s string) any {
-	if len(s) > 1 && s[0] == '\'' && strings.ContainsRune("=+-@\t\r", rune(s[1])) {
-		return s[1:] // undo the quote clipCell put in front of a formula
+	if quotedFormula(s) {
+		return s[1:] // undo the quote clipCell (or export.Neutralize) put in front of a formula
 	}
 	return s
 }
@@ -894,6 +917,9 @@ func clipValue(s string) any {
 func (g *Grid) PasteRows(data [][]string) bool {
 	if !g.Editable || len(data) == 0 {
 		return false
+	}
+	if len(data) > 1 && g.isHeader(data[0]) { // "CSV with Header": the column names are not a row to insert
+		data = data[1:]
 	}
 	g.snapshot()
 	var add []*gridRow
@@ -1042,8 +1068,8 @@ func (s FindSpec) replaceIn(cell, with string) (string, bool) {
 	}
 	// case-insensitive: walk the lowered copy (same byte offsets for ASCII; other scripts fall back to exact)
 	lc, lt := strings.ToLower(cell), strings.ToLower(s.Text)
-	if len(lc) != len(cell) {
-		return strings.ReplaceAll(cell, s.Text, with), strings.Contains(cell, s.Text)
+	if len(lc) != len(cell) || len(lt) != len(s.Text) { // folding changed byte lengths (K, İ…): match rune by rune on cell itself
+		return foldReplace(cell, s.Text, with)
 	}
 	var b strings.Builder
 	for {
@@ -1150,4 +1176,44 @@ func (g *Grid) ReplaceSkip(s FindSpec, with string, all bool) (changed, skipped 
 		}
 	}
 	return len(hits), skipped
+}
+
+// isHeader: rec is this grid's column names, in order (the first line of a "CSV with Header" copy).
+func (g *Grid) isHeader(rec []string) bool {
+	if len(rec) == 0 || len(rec) > len(g.Cols) {
+		return false
+	}
+	for i, s := range rec {
+		if clipValue(s) != g.Cols[i].Name { // a header copy neutralises names like -id too
+			return false
+		}
+	}
+	return true
+}
+
+// foldReplace replaces every case-insensitive occurrence of t in cell, comparing whole runes of cell with
+// strings.EqualFold, so text whose lower case has another byte length (the Kelvin sign) still matches.
+func foldReplace(cell, t, with string) (string, bool) {
+	n := utf8.RuneCountInString(t)
+	if n == 0 {
+		return cell, false
+	}
+	var b strings.Builder
+	found := false
+	for i := 0; i < len(cell); {
+		j, k := i, 0
+		for k < n && j < len(cell) {
+			_, w := utf8.DecodeRuneInString(cell[j:])
+			j, k = j+w, k+1
+		}
+		if k == n && strings.EqualFold(cell[i:j], t) {
+			b.WriteString(with)
+			i, found = j, true
+			continue
+		}
+		_, w := utf8.DecodeRuneInString(cell[i:])
+		b.WriteString(cell[i : i+w])
+		i += w
+	}
+	return b.String(), found
 }

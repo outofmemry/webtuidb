@@ -100,7 +100,7 @@ func (w *Workspace) importWizard(ref db.ObjRef, hasRef bool) tea.Cmd {
 			return err
 		}
 		defer file.Close()
-		pctx, pcancel := context.WithTimeout(context.Background(), 30*time.Second) // IO-7: a preview must not hang on a huge file
+		pctx, pcancel := context.WithTimeout(context.Background(), 5*time.Second) // IO-7; runs on the UI loop, so kept short (shortcut: move the preview into a job if 5 s is not enough)
 		defer pcancel()
 		cols, rows, err = importer.PreviewContext(pctx, file, opts(v), 100) // a file the importer cannot read keeps the form open
 		return err

@@ -76,12 +76,18 @@ func (a *App) findForm(title string, g *Grid, spec *FindSpec, canReplace bool) {
 		for k, v := range map[string]func(map[string]string) tea.Cmd{
 			"alt+r": func(v map[string]string) tea.Cmd {
 				*spec = read(v)
+				if spec.Op == FindNotContains {
+					return a.say("replace needs text to replace: it does not work with \"not contains\"")
+				}
 				n, sk := g.ReplaceSkip(*spec, v["with"], false)
 				g.FindSpec(*spec, 1)
 				return a.say("replaced %d cell(s) (pending, not committed)%s", n, skipNote(sk))
 			},
 			"alt+a": func(v map[string]string) tea.Cmd {
 				*spec = read(v)
+				if spec.Op == FindNotContains {
+					return a.say("replace needs text to replace: it does not work with \"not contains\"")
+				}
 				n, sk := g.ReplaceSkip(*spec, v["with"], true)
 				return a.say("replaced %d cell(s) (pending, not committed)%s", n, skipNote(sk))
 			},

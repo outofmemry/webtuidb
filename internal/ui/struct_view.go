@@ -181,7 +181,7 @@ func (t *tableTab) buildStructure(m structureLoadedMsg) {
 	}
 	types := t.ws.dataTypes()
 	sg.NewRow = func() []any {
-		return []any{int64(len(sg.Rows) + 1), "new_column", types[0], "YES", nil, "NO", "", nil}
+		return []any{int64(len(sg.Rows) + 1), "new_column", types[0], "YES", nil, "NO", "", nil}[:len(scols)] // no FK cell where the engine has none
 	}
 	t.structGrid = sg
 
@@ -305,7 +305,7 @@ func (t *tableTab) newDef() (*db.TableDef, error) {
 	for _, fk := range t.loaded.fks {
 		keep := true
 		for _, c := range fk.Columns {
-			if _, edited := t.fkEdits[c]; edited {
+			if _, edited := t.fkEdits[c]; edited || !live[c] { // a deleted column takes its foreign key with it
 				keep = false
 			}
 		}
@@ -469,7 +469,7 @@ func railView(th Theme, g *Grid, W, H int, pk func(r *gridRow) bool) string {
 					state = th.Modified.Render("●")
 				}
 				if pk != nil && pk(r) {
-					key = th.Warn.Render("⚷")
+					key = th.Accent.Render("⚷")
 				}
 				rail = state + key
 			}
@@ -524,7 +524,7 @@ func (t *tableTab) structInput(msg tea.Msg) tea.Cmd {
 	extend := strings.HasPrefix(key, "shift+")
 	switch strings.TrimPrefix(key, "shift+") {
 	case "alt+up", "alt+down":
-		return t.moveColumn(g, map[string]int{"alt+up": -1, "alt+down": 1}[key])
+		return t.moveColumn(g, map[string]int{"alt+up": -1, "alt+down": 1}[strings.TrimPrefix(key, "shift+")])
 	case "down", "j":
 		g.Move(1, 0, extend)
 	case "up", "k":

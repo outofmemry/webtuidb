@@ -32,3 +32,20 @@ func TestM11TriggerEditorMakesTheSameScript(t *testing.T) {
 		t.Errorf("the script tab does not hold the generated trigger SQL:\n tab: %q\nwant: %q", tab.ed.Text(), want)
 	}
 }
+
+// P1-016: a multi-statement MySQL trigger body stays one CREATE statement.
+func TestTriggerSQLMultiStatementMySQL(t *testing.T) {
+	s := triggerSQL("mysql", db.ObjRef{Name: "t"}, db.Trigger{Name: "tr", Timing: "BEFORE", Event: "INSERT", Statement: "BEGIN SET @a = 1; SET @b = 2; END"})
+	var creates int
+	for _, st := range db.Split("mysql", s) {
+		if strings.HasPrefix(strings.TrimSpace(st.Text), "CREATE TRIGGER") {
+			creates++
+			if !strings.Contains(st.Text, "SET @b = 2; END") {
+				t.Fatalf("cut body: %q", st.Text)
+			}
+		}
+	}
+	if creates != 1 {
+		t.Fatalf("script %q", s)
+	}
+}

@@ -67,3 +67,11 @@ func TestM9QuickLookMinify(t *testing.T) {
 		t.Error("m again pretty-prints")
 	}
 }
+
+// P1-011: the app's own hex dump pastes back as the same bytes.
+func TestParseHexSkipsDumpOffsets(t *testing.T) {
+	in := []byte("0123456789abcdefXYZ")
+	if b, err := parseHex(hexDump(in)); err != nil || string(b) != string(in) {
+		t.Fatalf("parseHex(hexDump) = %q %v", b, err)
+	}
+}

@@ -175,6 +175,10 @@ func wrapText(s string, w int) []string {
 		}
 		for width(line) > w {
 			cut := ansi.Truncate(line, w, "")
+			if cut == "" { // first rune wider than w (CJK/emoji at w=1): emit it alone, or this never ends
+				_, n := utf8.DecodeRuneInString(line)
+				cut = line[:n]
+			}
 			out = append(out, cut)
 			line = line[len(cut):]
 		}

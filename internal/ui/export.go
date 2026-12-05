@@ -33,7 +33,7 @@ func (w *Workspace) exportAction() tea.Cmd {
 		if r, ok := w.targetRef(); ok {
 			ref, name = &r, r.Name
 		}
-	case isTable && t.view == viewData:
+	case isTable: // any view of a table tab: the table is known (the page is the data grid's)
 		r := t.ref
 		ref, name, filters, cols, page = &r, r.Name, t.applied(), t.visibleCols(), gridResult(t.grid)
 	case q != nil && q.curResult() != nil && q.curResult().raw != nil:
@@ -63,7 +63,11 @@ func (w *Workspace) exportAction() tea.Cmd {
 		} else if v["line_break"] == "LF" {
 			csv.LineBreak = "\n"
 		}
-		return export.Options{Format: f, CSV: csv, Columns: cols, Gzip: v["gzip"] == "true" && f != "xlsx", Table: name, Dialect: w.caps.Dialect,
+		ecols := cols
+		if v["hidden"] == "true" { // hidden in the grid is not "left out of the file" unless the user says so
+			ecols = nil
+		}
+		return export.Options{Format: f, CSV: csv, Columns: ecols, Gzip: v["gzip"] == "true" && f != "xlsx", Table: name, Dialect: w.caps.Dialect,
 			NoHeader: f == "csv" && v["header"] == "false", NullAs: nullAs,
 			Structure: v["structure"] == "true" && f == "sql", Drop: v["drop"] == "true" && f == "sql"}
 	}
@@ -89,6 +93,9 @@ func (w *Workspace) exportAction() tea.Cmd {
 		if w.caps.Schemas {
 			fields = append(fields, formField{Key: "many", Label: "Pick several tables (all schemas, one file each)", Kind: fBool})
 		}
+	}
+	if len(cols) > 0 && ref != nil {
+		fields = append(fields, formField{Key: "hidden", Label: "Include hidden columns", Kind: fBool, Value: "true"})
 	}
 	if len(all) > 1 {
 		fields = append(fields, formField{Key: "all", Label: "All result tabs (one file each: name-1, name-2...)", Kind: fBool})

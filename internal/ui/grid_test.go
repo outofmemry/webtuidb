@@ -601,3 +601,11 @@ func TestM11PrettyMinify(t *testing.T) {
 		t.Errorf("minify: %v", g.Rows[0].Cur[1])
 	}
 }
+
+// P2-036: a case-insensitive replace works when folding changes byte lengths.
+func TestReplaceFoldNonASCII(t *testing.T) {
+	got, ok := FindSpec{Text: "kelly", Op: FindContains}.replaceIn("Kelly!", "X")
+	if !ok || got != "X!" {
+		t.Fatalf("got %q %v", got, ok)
+	}
+}

@@ -3,10 +3,12 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -67,6 +69,7 @@ func (w *welcome) importConns() tea.Cmd {
 		if err != nil {
 			return w.a.fail(err)
 		}
+		old := slices.Clone(w.a.d.Conns)
 		taken := map[string]bool{}
 		for _, c := range w.a.d.Conns {
 			taken[c.Name] = true
@@ -80,6 +83,7 @@ func (w *welcome) importConns() tea.Cmd {
 			w.a.d.Conns = append(w.a.d.Conns, c)
 		}
 		if err := w.a.saveConns(); err != nil {
+			w.a.d.Conns = old // nothing reached connections.toml: show nothing imported
 			return w.a.fail(err)
 		}
 		msg := "imported " + plural(len(cs), "connection")
@@ -129,5 +133,29 @@ func (w *Workspace) openTarget(t config.OpenTarget) tea.Cmd {
 			op = o
 		}
 	}
-	return tea.Batch(use, w.openFiltered(ref, db.FilterSet{Or: strings.EqualFold(t.Condition, "or"), Filters: []db.Filter{{Column: t.Column, Op: op, Value: t.Value, Enabled: true}}}))
+	fs := db.FilterSet{Or: strings.EqualFold(t.Condition, "or"), Filters: []db.Filter{{Column: t.Column, Op: op, Value: t.Value, Enabled: true}}}
+	caps := w.caps
+	return tea.Batch(use, w.async(-1, func(ctx context.Context, sess db.Session) tea.Msg { // check the column first, as the web does
+		cols, err := fetchColumns(ctx, sess, caps, ref)
+		return openTargetMsg{ref: ref, fs: fs, cols: cols, err: err}
+	}))
+}
+
+type openTargetMsg struct {
+	ref  db.ObjRef
+	fs   db.FilterSet
+	cols []db.Column
+	err  error
+}
+
+// openChecked opens the URL's filtered table once its columns are known; an unknown filter column is refused here,
+// not left to fail on the server as a generic query error.
+func (w *Workspace) openChecked(m openTargetMsg) tea.Cmd {
+	if m.err == nil && len(m.cols) > 0 {
+		col := m.fs.Filters[0].Column
+		if !slices.ContainsFunc(m.cols, func(c db.Column) bool { return c.Name == col }) {
+			return w.a.fail(fmt.Errorf("the URL filters on column %q, which %s does not have", col, m.ref.Name))
+		}
+	}
+	return w.openFiltered(m.ref, m.fs)
 }

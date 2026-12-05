@@ -103,7 +103,11 @@ func (s *sidebar) openFile() tea.Cmd {
 		return nil
 	}
 	s.w.a.push(newForm("Open a file in a tab", []formField{{Key: "path", Label: "File", Kind: fText}}, func(v map[string]string) tea.Cmd {
-		b, err := os.ReadFile(strings.TrimSpace(v["path"]))
+		path := strings.TrimSpace(v["path"])
+		if st, err := os.Stat(path); err == nil && st.Size() > maxSQLFile { // the same cap as Open file
+			return s.w.a.say("%s is %d MB: files over %d MB are not opened", path, st.Size()>>20, maxSQLFile>>20)
+		}
+		b, err := os.ReadFile(path)
 		if err != nil {
 			return s.w.a.fail(err)
 		}
@@ -164,11 +168,14 @@ func (a *App) openSQLFile(path string) tea.Cmd {
 	if err != nil {
 		return a.fail(err)
 	}
-	a.d.State.AddRecentFile(path, a.d.Cfg.General.RecentFiles)
+	var warn tea.Cmd
+	if err := a.d.State.AddRecentFile(path, a.d.Cfg.General.RecentFiles); err != nil {
+		warn = a.fail(fmt.Errorf("could not add %s to recent files: %w", filepath.Base(path), err))
+	}
 	if w := a.ws(); w != nil {
-		cmd := w.newQueryTab(string(b))
+		cmd := tea.Batch(w.newQueryTab(string(b)), warn)
 		if t, ok := w.tab().(*queryTab); ok {
-			t.name, t.file, t.fileText = filepath.Base(path), path, t.ed.Text()
+			t.name, t.file, t.fileText, t.fileEd = filepath.Base(path), path, t.ed.Text(), t.ed
 		}
 		return cmd
 	}

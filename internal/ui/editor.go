@@ -815,7 +815,7 @@ func (e *Editor) handleKey(m tea.KeyPressMsg) bool {
 		case col > 0:
 			r := e.runes(row)
 			n := 1
-			if e.Opts.CloseBraces && col < len(r) && closers[r[col-1]] == r[col] && closers[r[col-1]] != 0 {
+			if e.Opts.CloseBraces && col < len(r) && closers[r[col-1]] == r[col] && closers[r[col-1]] != 0 && !escapedQuote(r, col) {
 				n = 1
 				e.lines[row] = string(r[:col-1]) + string(r[col+1:]) // remove the auto-inserted pair
 			} else {
@@ -912,7 +912,7 @@ func (e *Editor) typeRune(c rune) {
 		if e.cur.col > 0 {
 			prev = r[e.cur.col-1]
 		}
-		if isIdentRune(prev) || isIdentRune(next) {
+		if isIdentRune(prev) || isIdentRune(next) || prev == c { // prev == c: a doubled quote ('it''s) escapes, it opens nothing
 			e.Insert(string(c))
 		} else {
 			e.Insert(string(c) + string(closer))
@@ -1270,4 +1270,16 @@ func (e *Editor) ReplaceAll(q, r string) int {
 		e.markChanged()
 	}
 	return n
+}
+
+// escapedQuote: the quote pair around col is part of a doubled (escaped) quote inside a literal, as in
+// it-doubled-quote-s, not an empty pair the editor inserted: backspace must delete one character only.
+func escapedQuote(r []rune, col int) bool {
+	q := r[col-1]
+	if q != '\'' && q != '"' && q != '`' {
+		return false
+	}
+	before := col >= 2 && (isIdentRune(r[col-2]) || r[col-2] == q)
+	after := col+1 < len(r) && (isIdentRune(r[col+1]) || r[col+1] == q)
+	return before || after
 }

@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 	"maps"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -379,14 +381,15 @@ func (w *welcome) duplicate() tea.Cmd {
 	}
 	c := r.conn
 	c.Source = "" // a copy of a source connection is a local, editable one
-	c.Name += " copy"
-	for _, o := range w.a.d.Conns {
-		if o.Name == c.Name {
-			c.Name += "2"
-		}
+	base := c.Name + " copy"
+	c.Name = base
+	for n := 2; slices.ContainsFunc(w.a.d.Conns, func(o config.Connection) bool { return o.Name == c.Name }); n++ {
+		c.Name = fmt.Sprintf("%s%d", base, n) // name copy, name copy2, name copy3
 	}
+	old := slices.Clone(w.a.d.Conns)
 	w.a.d.Conns = append(w.a.d.Conns, c)
 	if err := w.a.saveConns(); err != nil {
+		w.a.d.Conns = old
 		return w.a.fail(err)
 	}
 	return w.a.say("duplicated %s", r.conn.Name)
@@ -586,7 +589,7 @@ func (w *welcome) build(v map[string]string, idx int) (config.Connection, error)
 	if idx >= 0 && idx < len(w.a.d.Conns) {
 		old = w.a.d.Conns[idx]
 		c.DriverVersion, c.LazyLoad = old.DriverVersion, old.LazyLoad
-		c.Tools, c.Options, c.Source = old.Tools, old.Options, old.Source
+		c.Tools, c.Source = old.Tools, old.Source // Options come from the form's options text alone: a deleted option stays deleted
 	}
 	if p := strings.TrimSpace(v["port"]); p != "" {
 		n, err := strconv.Atoi(p)
@@ -595,8 +598,15 @@ func (w *welcome) build(v map[string]string, idx int) (config.Connection, error)
 		}
 		c.Port = n
 	}
-	if c.Color != "" && !strings.HasPrefix(c.Color, "#") {
-		c.Color = "#" + c.Color
+	if c.Color = strings.TrimSpace(c.Color); c.Color != "" && !strings.HasPrefix(c.Color, "#") {
+		switch hex, named := colorNames[strings.ToLower(c.Color)]; {
+		case named: // the hint offers names; the terminal draws hex only (the web picker's palette)
+			c.Color = hex
+		case hexColorRe.MatchString(c.Color):
+			c.Color = "#" + c.Color
+		default:
+			return c, fmt.Errorf("status color must be #rrggbb or one of red, orange, amber, green, teal, cyan, blue, purple, pink, grey")
+		}
 	}
 	if _, err := safemode.Parse(c.SafeMode); err != nil {
 		return c, err
@@ -608,8 +618,8 @@ func (w *welcome) build(v map[string]string, idx int) (config.Connection, error)
 	}
 	if v["ssh"] == "true" {
 		p, err := strconv.Atoi(strings.TrimSpace(v["ssh_port"]))
-		if err != nil {
-			return c, fmt.Errorf("ssh port must be a number")
+		if err != nil || p < 1 || p > 65535 {
+			return c, fmt.Errorf("ssh port must be 1-65535")
 		}
 		if strings.TrimSpace(v["ssh_host"]) == "" {
 			return c, fmt.Errorf("ssh host is required when Over SSH is on")
@@ -667,12 +677,14 @@ func (w *welcome) save(v map[string]string, idx int) tea.Cmd {
 	if err != nil {
 		return w.a.fail(err)
 	}
+	old := slices.Clone(w.a.d.Conns)
 	if idx >= 0 {
 		w.a.d.Conns[idx] = c
 	} else {
 		w.a.d.Conns = append(w.a.d.Conns, c)
 	}
 	if err := w.a.saveConns(); err != nil {
+		w.a.d.Conns = old // not on disk: the list must not show it either
 		return w.a.fail(err)
 	}
 	return w.a.say("saved %s", c.Name)
@@ -913,3 +925,9 @@ func (w *welcome) pickPasswordCmd(f *formDlg, name string) tea.Cmd {
 	}})
 	return nil
 }
+
+var hexColorRe = regexp.MustCompile(`^[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$`)
+
+// colorNames are the web connection picker's colours (Connections.tsx COLORS).
+var colorNames = map[string]string{"red": "#f7768e", "orange": "#ff9e64", "amber": "#e0af68", "yellow": "#e0af68", "green": "#9ece6a", "teal": "#73daca",
+	"cyan": "#7dcfff", "blue": "#7aa2f7", "purple": "#bb9af7", "pink": "#f5a3c7", "grey": "#a9b1d6", "gray": "#a9b1d6"}

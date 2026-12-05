@@ -469,9 +469,15 @@ func (w *Workspace) tabMenu(i int) tea.Cmd {
 	if i < 0 || i >= len(w.tabs) {
 		return w.a.say("no tab to open a menu for")
 	}
-	w.a.pushMenu(w.tabTitle(w.tabs[i]), menus.Tab, menus.Env{}, func(it menus.Item) tea.Cmd {
-		w.selectTab(i)
-		return w.action(it.Action)
+	t := w.tabs[i] // the tab, not its index: the list can change while the menu is open
+	w.a.pushMenu(w.tabTitle(t), menus.Tab, menus.Env{}, func(it menus.Item) tea.Cmd {
+		for j, x := range w.tabs {
+			if x == t {
+				w.selectTab(j)
+				return w.action(it.Action)
+			}
+		}
+		return w.a.say("that tab is closed")
 	})
 	return nil
 }

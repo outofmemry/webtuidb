@@ -257,7 +257,7 @@ func (t *tableTab) showFilterSQL() tea.Cmd {
 	if t.filtersEdited() {
 		lines = append(lines, "", "-- the filter bar has changes that are not applied (↵ in the bar applies them)")
 	}
-	t.ws.a.push(&textViewDlg{title: "Filter SQL", lines: lines, actions: []viewAction{{Key: "c", Label: "c: copy", Do: func() tea.Cmd { return setClip(lines[0]) }}}})
+	t.ws.a.push(&textViewDlg{title: "Filter SQL", lines: lines, actions: []viewAction{{Key: "c", Label: "c: copy", Do: func() tea.Cmd { return setClip(strings.Join(lines, "\n")) }}}})
 	return nil
 }
 
@@ -395,11 +395,17 @@ func (t *tableTab) followFK() tea.Cmd {
 			continue
 		}
 		fk := c.FK
-		idx := 0
+		idx := -1
 		for i, col := range fk.Columns {
 			if col == name {
 				idx = i
 			}
+		}
+		if idx < 0 && len(fk.RefColumns) == 1 {
+			idx = 0
+		}
+		if idx < 0 { // a guess would filter on the wrong referenced column
+			return t.ws.a.say("cannot tell which column of %s %s refers to", fk.RefTable, name)
 		}
 		ref := db.ObjRef{Schema: fk.RefSchema, Name: fk.RefTable, Kind: db.KindTable}
 		nt := newTableTab(t.ws, t.ws.newID(), ref)

@@ -107,6 +107,7 @@ func (w *Workspace) saveTabs() {
 	}
 	if err := w.a.d.State.SetOpenTabs(w.conn.Name, out); err != nil {
 		w.a.toast, w.a.toastErr = "could not remember the open tabs: "+err.Error(), true
+		w.a.toastSeq++ // an older clear timer must not wipe this; it stays until the next toast (no cmd to return from close)
 	}
 }
 

@@ -111,16 +111,23 @@ func (w *Workspace) newBoard(done func()) tea.Cmd {
 	f := newForm("New metrics board", []formField{
 		{Key: "name", Label: "Board name", Kind: fText},
 		{Key: "title", Label: "First panel title", Kind: fText},
-		{Key: "kind", Label: "Panel kind", Kind: fChoice, Options: []string{"number", "table", "bar", "line", "input", "dropdown", "exporter"}, Value: "table"},
+		{Key: "kind", Label: "Panel kind", Kind: fChoice, Options: []string{"number", "table", "bar", "line", "input", "dropdown", "exporter", "button", "import"}, Value: "table"},
+		{Key: "target", Label: "Runs panel", Kind: fText, Hint: "title of the panel the button runs", Show: func(v map[string]string) bool { return v["kind"] == "button" }},
+		{Key: "table", Label: "Import into table", Kind: fText, Show: func(v map[string]string) bool { return v["kind"] == "import" }},
 		{Key: "var", Label: "Variable", Kind: fText, Hint: "name of the $var it sets", Show: func(v map[string]string) bool { return v["kind"] == "input" || v["kind"] == "dropdown" }},
 		{Key: "options", Label: "Options", Kind: fText, Hint: "a, b, c  (empty: first column of the query)", Show: func(v map[string]string) bool { return v["kind"] == "dropdown" }},
 		{Key: "default", Label: "Default", Kind: fText, Show: func(v map[string]string) bool { return v["kind"] == "input" || v["kind"] == "dropdown" }},
 		{Key: "format", Label: "Export format", Kind: fChoice, Options: []string{"csv", "json", "sql", "excel"}, Value: "csv", Show: func(v map[string]string) bool { return v["kind"] == "exporter" }},
-		{Key: "query", Label: "Read-only query", Kind: fText, Show: func(v map[string]string) bool { return v["kind"] != "input" }},
+		{Key: "query", Label: "Read-only query", Kind: fText, Show: func(v map[string]string) bool { k := v["kind"]; return k != "input" && k != "button" && k != "import" }},
+		{Key: "refresh_on", Label: "Refresh on", Kind: fText, Hint: "optional: title of a panel whose run re-runs this one"},
 		{Key: "chart", Label: "Chart columns", Kind: fText, Hint: "x: a, y: b, c", Show: func(v map[string]string) bool { return v["kind"] == "bar" || v["kind"] == "line" }},
 	}, func(v map[string]string) tea.Cmd {
-		p := board.Panel{Title: strings.TrimSpace(v["title"]), Kind: v["kind"], Query: strings.TrimSpace(v["query"]), Chart: strings.TrimSpace(v["chart"])}
+		p := board.Panel{Title: strings.TrimSpace(v["title"]), Kind: v["kind"], Query: strings.TrimSpace(v["query"]), Chart: strings.TrimSpace(v["chart"]), RefreshOn: strings.TrimSpace(v["refresh_on"])}
 		switch v["kind"] {
+		case "button":
+			p.Query, p.Target = "", strings.TrimSpace(v["target"])
+		case "import":
+			p.Query, p.Table = "", strings.TrimSpace(v["table"])
 		case "input", "dropdown":
 			p.Var, p.Default, p.Options = strings.TrimSpace(v["var"]), v["default"], splitList(v["options"])
 		case "exporter":
@@ -142,6 +149,11 @@ func (w *Workspace) newBoard(done func()) tea.Cmd {
 		switch {
 		case (k == "input" || k == "dropdown") && strings.TrimSpace(v["var"]) == "":
 			return fmt.Errorf("name the variable this panel sets")
+		case k == "button" && strings.TrimSpace(v["target"]) == "":
+			return fmt.Errorf("name the panel the button runs")
+		case k == "import" && strings.TrimSpace(v["table"]) == "":
+			return fmt.Errorf("name the table to import into")
+		case k == "button", k == "import":
 		case k == "input", k == "dropdown" && (q != "" || strings.TrimSpace(v["options"]) != ""):
 		case q == "":
 			return fmt.Errorf("a read-only query is required")

@@ -42,7 +42,7 @@ func editableDDL(dialect string, ref db.ObjRef, ddl string) string {
 	switch ref.Kind {
 	case db.KindView:
 		if dialect != "postgres" && !strings.Contains(strings.ToUpper(ddl), "OR REPLACE") {
-			ddl = strings.Replace(ddl, "CREATE ", "CREATE OR REPLACE ", 1)
+			ddl = createRe.ReplaceAllStringFunc(ddl, func(s string) string { return s + "OR REPLACE " }) // the statement's CREATE, not one in a leading comment
 		}
 	case db.KindMatView:
 		drop = "DROP MATERIALIZED VIEW IF EXISTS " + name + ";\n"
@@ -119,7 +119,11 @@ func triggerSQL(dialect string, ref db.ObjRef, t db.Trigger) string {
 		return fmt.Sprintf("-- %s runs the Java class %s on every write to the table.\nDROP TRIGGER IF EXISTS %s ON %s;\nCREATE TRIGGER %s ON %s USING '%s';\n",
 			t.Name, t.Statement, d.Quote(t.Name), tbl, d.Quote(t.Name), tbl, strings.ReplaceAll(t.Statement, "'", "''"))
 	}
-	return fmt.Sprintf("DROP TRIGGER IF EXISTS %s;\n%s FOR EACH ROW\n  %s;\n", d.Quote(t.Name), head, strings.TrimSuffix(t.Statement, ";"))
+	body := strings.TrimSuffix(strings.TrimSpace(t.Statement), ";")
+	if strings.Contains(body, ";") && (dialect == "mysql" || dialect == "mariadb") { // BEGIN …; …; END: switch the terminator, as routines do
+		return fmt.Sprintf("DROP TRIGGER IF EXISTS %s;\nDELIMITER $$\n%s FOR EACH ROW\n  %s$$\nDELIMITER ;\n", d.Quote(t.Name), head, body)
+	}
+	return fmt.Sprintf("DROP TRIGGER IF EXISTS %s;\n%s FOR EACH ROW\n  %s;\n", d.Quote(t.Name), head, body)
 }
 
 func newTriggerSQL(dialect string, ref db.ObjRef) string {
@@ -311,3 +315,6 @@ func (d *triggerEditDlg) View(th Theme, maxW, maxH int) string {
 	lines = append(lines, strings.Split(d.body.View(th, d.focus == 3), "\n")...)
 	return box(th, "Trigger on "+d.ref.Name, lines, "Tab: next field   ←/→: change   C-s: script it into a query tab   Esc: cancel", w)
 }
+
+// createRe is the first CREATE that starts a line (comments start with -- or /*, so theirs do not match).
+var createRe = regexp.MustCompile(`(?i)\A(?:\s*(?:--[^\n]*\n|/\*.*?\*/))*\s*CREATE\s+`)

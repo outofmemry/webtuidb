@@ -43,6 +43,7 @@ type queryTab struct {
 	name         string
 	ed           *Editor
 	other        *Editor // split_down: the second editor of the stack; ed is always the focused one
+	fileEd       *Editor // the editor that holds file's text (split_down/swap move the focus, not the file)
 	focusBottom  bool    // ed is the lower editor of the stack
 	res          []*resultView
 	rc           int
@@ -68,7 +69,7 @@ type queryTab struct {
 	closed   bool
 	override int               // row limit for the next fetch (load more); 0 = t.limit
 	edFind   string            // last editor search text
-	unbound  map[string]string // bound statement text -> the text as typed: history and the console never see variable values
+	unbound  map[string]string // unboundKey(bound statement) -> the text as typed: history and the console never see variable values
 	pinning  bool              // a pin or unpin is in flight
 	pin      db.Session        // a dedicated connection (db.Pinner): every statement of this tab runs on it
 	pinWant  bool              // the batch starts with BEGIN on an unpinned tab: its first statement pins (see next)
@@ -559,7 +560,7 @@ func (t *queryTab) Handle(msg tea.Msg) tea.Cmd {
 
 // statementDone shows one statement's result and starts the next statement of the batch.
 func (t *queryTab) statementDone(m queryDoneMsg) tea.Cmd {
-	t.ws.record(t.typed(m.stmt.Text), "editor", m.took, m.err)
+	t.ws.record(t.typed(m.stmt), "editor", m.took, m.err)
 	if m.res != nil {
 		for _, l := range strings.Split(m.res.Message, "\n") {
 			if noticeRe.MatchString(l) {
@@ -622,7 +623,7 @@ func (t *queryTab) toResult(m queryDoneMsg) *resultView {
 		cols[i] = gridCol{Name: c.Name, Type: c.Type}
 	}
 	rv.hasRows, rv.rows, rv.raw = true, len(r.Rows), r
-	rv.grid = &Grid{DecodeSpatial: t.ws.a.d.Cfg.Table.DecodeSpatial, NoStripes: !t.ws.a.d.Cfg.Table.AlternatingRows}
+	rv.grid = &Grid{Dialect: t.ws.caps.Dialect, DecodeSpatial: t.ws.a.d.Cfg.Table.DecodeSpatial, NoStripes: !t.ws.a.d.Cfg.Table.AlternatingRows}
 	rv.grid.SetData(cols, r.Rows)
 	return rv
 }
@@ -1030,7 +1031,7 @@ func (t *queryTab) saveAs() tea.Cmd {
 				return t.ws.a.fail(err)
 			}
 			if t.file != "" && path == t.file {
-				t.fileText = text
+				t.fileText, t.fileEd = text, t.ed
 			}
 			return t.ws.a.say("saved %s", path)
 		}, path)

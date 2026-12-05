@@ -25,11 +25,11 @@ func (e *Editor) openComplete() bool {
 	return true
 }
 
-var aliasRe = regexp.MustCompile(`(?i)\b(?:from|join)\s+((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)(?:\s+(?:as\s+)?(\w+))?`)
+var aliasRe = regexp.MustCompile(`(?i)\b(?:from|join|update|into)\s+((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)(?:\s+(?:as\s+)?(\w+))?`)
 
 var notAlias = map[string]bool{"where": true, "on": true, "using": true, "join": true, "inner": true, "left": true, "right": true, "full": true, "outer": true,
 	"cross": true, "natural": true, "group": true, "order": true, "limit": true, "having": true, "union": true, "except": true, "intersect": true, "offset": true,
-	"window": true, "set": true, "select": true, "for": true, "returning": true, "lateral": true}
+	"window": true, "set": true, "select": true, "for": true, "returning": true, "lateral": true, "values": true, "default": true}
 
 // aliasesIn maps each alias in the FROM / JOIN clauses of sql to its lower-case table name, schema-qualified as
 // written (shop.customers), so c. completes the columns of the table the statement names.

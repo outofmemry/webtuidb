@@ -19,9 +19,15 @@ type clipMsg struct {
 
 // setClip copies text with OSC 52 through internal/clip over SSH (the user's machine), else with the system
 // clipboard tool, else with Bubble Tea's OSC 52; the clipMsg it ends with corrects the caller's "copied" toast.
+// osc52Max is about where terminals start to drop an OSC 52 copy.
+const osc52Max = 100 << 10
+
 func setClip(text string) tea.Cmd {
 	return func() tea.Msg {
 		if clip.Available() && clip.Write(text) == nil {
+			if len(text) > osc52Max { // sent, but many terminals drop a sequence this long without a word: say so
+				return clipMsg{via: "osc52-big"}
+			}
 			return nil
 		}
 		if clip.System(text) == nil {
@@ -39,7 +45,11 @@ func (a *App) clipDone(m clipMsg) tea.Cmd {
 	if m.err != nil {
 		return a.fail(m.err)
 	}
-	if via := " (via terminal, OSC 52)"; !a.toastErr && strings.Contains(a.toast, "copied") && !strings.HasSuffix(a.toast, via) {
+	via := " (via terminal, OSC 52)"
+	if m.via == "osc52-big" {
+		via = " (via terminal, OSC 52: over 100 KB, some terminals drop it)"
+	}
+	if !a.toastErr && strings.Contains(a.toast, "copied") && !strings.HasSuffix(a.toast, via) {
 		a.toast += via
 	}
 	return nil

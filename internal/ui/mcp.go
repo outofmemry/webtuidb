@@ -33,14 +33,15 @@ func (w *Workspace) mcpLog() tea.Cmd {
 	}
 	lines := []string{"listening on " + a.mcpAddr() + " over " + scheme, mcpToolsHelp, ""}
 	if a.mcpErr != nil {
-		lines = []string{"✗ could not listen: " + a.mcpErr.Error(), ""}
+		lines = []string{"✗ could not listen: " + a.mcpErr.Error(), mcpToolsHelp, ""} // the tool list still helps while fixing the bind
 	}
 	es := a.mcp.Log()
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
-		l := fmt.Sprintf("%s  %s  %s  %s  %s", e.Time.Format("15:04:05"), e.Token, e.Tool, e.Connection, oneLine(e.SQL))
+		// token, tool and SQL come from an outside HTTP client: escapes must not reach the terminal
+		l := fmt.Sprintf("%s  %s  %s  %s  %s", e.Time.Format("15:04:05"), oneLine(cleanReply(e.Token)), oneLine(cleanReply(e.Tool)), oneLine(cleanReply(e.Connection)), oneLine(cleanReply(e.SQL)))
 		if e.Err != "" {
-			l += "  ✗ " + e.Err
+			l += "  ✗ " + oneLine(cleanReply(e.Err))
 		}
 		lines = append(lines, l)
 	}
@@ -99,7 +100,7 @@ func (w *Workspace) mcpClients(es []mcp.Entry) tea.Cmd {
 	lines := []string{"Clients seen in the activity log (disconnecting one is not available here)", ""}
 	for _, t := range order {
 		s := by[t]
-		lines = append(lines, fmt.Sprintf("%-20s %4d requests   last %s on %s", t, s.n, s.last.Format("15:04:05"), orDefault(s.conn, "-")))
+		lines = append(lines, fmt.Sprintf("%-20s %4d requests   last %s on %s", oneLine(cleanReply(t)), s.n, s.last.Format("15:04:05"), orDefault(oneLine(cleanReply(s.conn)), "-")))
 	}
 	if len(order) == 0 {
 		lines = append(lines, "no clients yet")

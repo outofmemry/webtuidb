@@ -95,6 +95,9 @@ func (l *lockDlg) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 		l.in.Handle(m)
 	case tea.KeyPressMsg:
 		k := keymap.FromMsg(m)
+		if !l.pre && lockQuitNoPrefix(l.a.d.Keys) == k && k != "" { // a "-n" rebind of quit must still get out of the lock
+			return l, l.quit()
+		}
 		if l.pre {
 			l.pre = false
 			if act, ok := l.a.d.Keys.Lookup(keymap.Global, k); ok && act == "quit" {
@@ -141,6 +144,8 @@ func (l *lockDlg) View(th Theme, maxW, maxH int) string {
 	foot := "Enter: unlock"
 	if q := boundKey(l.a.d.Keys, keymap.Global, "quit"); q != "" {
 		foot += "   " + q + ": quit"
+	} else if q := lockQuitNoPrefix(l.a.d.Keys); q != "" {
+		foot += "   " + keymap.Display(q) + ": quit"
 	}
 	return box(th, "🔒 Locked", body, foot, w)
 }
@@ -148,4 +153,14 @@ func (l *lockDlg) View(th Theme, maxW, maxH int) string {
 // cover is the full-screen view: nothing of the workspace shows while the lock is up.
 func (l *lockDlg) cover(th Theme, W, H int) string {
 	return composite(strings.TrimRight(strings.Repeat("\n", H), "\n"), l.View(th, W, H), W, H)
+}
+
+// lockQuitNoPrefix is the key of a no-prefix quit binding ("" when quit only has prefixed keys).
+func lockQuitNoPrefix(km *keymap.Map) string {
+	for _, b := range km.All() {
+		if b.NoPrefix && b.Context == keymap.Global && b.Action == "quit" {
+			return b.Key
+		}
+	}
+	return ""
 }

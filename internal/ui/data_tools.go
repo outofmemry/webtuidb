@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -344,6 +345,8 @@ func (w *Workspace) previewStatements(title string, stmts []db.Statement, then f
 	return nil
 }
 
+var destructiveRe = regexp.MustCompile(`(?i)\b(?:DELETE|DROP|TRUNCATE|MERGE|REPLACE\s+INTO)\b`)
+
 // bulkThreshold is the statement count from which applying a batch asks for a typed confirmation.
 const bulkThreshold = 100
 
@@ -352,8 +355,7 @@ const bulkThreshold = 100
 func (w *Workspace) confirmBulk(title string, stmts []db.Statement, apply func() tea.Cmd) tea.Cmd {
 	destructive := 0
 	for _, s := range stmts {
-		switch f := strings.Fields(strings.ToUpper(s.Text)); {
-		case len(f) > 0 && (f[0] == "DELETE" || f[0] == "DROP" || f[0] == "TRUNCATE"):
+		if destructiveRe.MatchString(s.Text) { // anywhere, not only the first word: WITH … DELETE, MERGE, REPLACE INTO
 			destructive++
 		}
 	}
