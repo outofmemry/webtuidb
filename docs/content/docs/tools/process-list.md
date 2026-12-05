@@ -26,6 +26,7 @@ Anything.
 | Engine | Source | Columns filled from | Kill sends |
 | --- | --- | --- | --- |
 | PostgreSQL, Greenplum | `pg_stat_activity`, sessions whose state is not `idle`, your own session left out, oldest query first | `pid`, `usename`, `datname`, `state`, time since `query_start`, `query` | `pg_cancel_backend(pid)`: cancels the running query, the session stays connected |
+| CockroachDB | `SHOW CLUSTER QUERIES` (running queries on every node, your own session left out) | `query_id`, `user_name`, `phase`, time since `start`, `query` | `CANCEL QUERY id`: stops the statement, not the session |
 | MySQL, MariaDB, SingleStore | `SHOW FULL PROCESSLIST` (every connection, idle `Sleep` ones too) | `Id`, `User`, `db`, `State` (or `Command` when the state is empty), `Time`, `Info` | `KILL QUERY id`: stops the statement, not the connection |
 | ClickHouse | `system.processes` without the listing query itself | `query_id`, `user`, `current_database`, `Running` / `Cancelled`, `elapsed`, `query` | `KILL QUERY WHERE query_id = … SYNC` |
 | MongoDB | `currentOp` on `admin` | `opid`, the first effective user, the database part of `ns`, `op` (or `desc`), `secs_running`, the `command` as JSON | `killOp` with that `opid` (string ids such as `shard:123` on mongos are kept) |

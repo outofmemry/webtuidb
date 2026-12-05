@@ -57,3 +57,26 @@ func TestExplainTree(t *testing.T) {
 		t.Error("text plan on postgres should fail")
 	}
 }
+
+func TestExplainTreeCockroach(t *testing.T) {
+	lines := []string{"distribution: local", "vectorized: true", "", "• sort", "│ estimated row count: 3", "│ order: -count_rows", "│",
+		"└── • lookup join", "    │ table: customers@customers_pkey", "    │", "    └── • scan", "          estimated row count: 12 (100% of the table)",
+		"          table: orders@orders_status_idx", "", "index recommendations: 1", "1. type: index replacement"}
+	res := &Result{}
+	for _, l := range lines {
+		res.Rows = append(res.Rows, []any{l})
+	}
+	got, err := ExplainTree("cockroach", res)
+	want := []ExplainNode{{0, "sort", "", "3"}, {1, "lookup join on customers@customers_pkey", "", ""}, {2, "scan on orders@orders_status_idx", "", "12"}}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("%v %+v", err, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("node %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if ExplainStatement("cockroach", "SELECT 1") != "EXPLAIN SELECT 1" {
+		t.Error("statement")
+	}
+}

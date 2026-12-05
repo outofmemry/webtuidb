@@ -66,6 +66,14 @@ func (s *session) Users(ctx context.Context) ([]db.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.crdb { // no aclexplode, and no column-level privileges to list
+		err = s.crdbGrants(ctx, func(who, obj, privs string) {
+			if i, ok := idx[who]; ok {
+				out[i].Grants = append(out[i].Grants, db.Grant{Object: obj, Privs: strings.Split(privs, ",")})
+			}
+		})
+		return out, err
+	}
 	// Read the ACLs straight from pg_class/pg_attribute: the information_schema views replan a correlated
 	// NOT EXISTS per row and take ~10 s on a stock cluster. System schemas are left out.
 	err = s.query(ctx, `SELECT r.rolname::text, n.nspname || '.' || c.relname, string_agg(DISTINCT a.privilege_type, ',' ORDER BY a.privilege_type)

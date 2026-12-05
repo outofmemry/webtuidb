@@ -322,3 +322,16 @@ type UserAdmin interface {
 	Users(ctx context.Context) ([]User, error)
 	PlanUser(c UserChange) ([]Statement, error)
 }
+
+// SQLBackup is implemented by engines that back up and restore with statements the server runs, to a
+// location the server reaches (a URI or a server-side path), instead of a dump tool writing a local file:
+// CockroachDB BACKUP / RESTORE. The UIs ask for the location, show the statements, gate them like a
+// destructive statement and run them one by one as a cancellable job.
+type SQLBackup interface {
+	// BackupLocationHint says what a location looks like for this engine, shown under the field.
+	BackupLocationHint() string
+	PlanBackup(database, location string) ([]Statement, error)
+	// PlanRestore restores database from location; into names a new database to restore into ("" = replace
+	// database, which an engine must do without destroying the current copy before the restore has worked).
+	PlanRestore(database, location, into string) ([]Statement, error)
+}

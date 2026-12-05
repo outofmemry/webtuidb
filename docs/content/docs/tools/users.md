@@ -17,7 +17,7 @@ read-only connections and the query history apply to it like to any other change
 | Open user management | {{< key "C-d u" >}} (`users`) | {{< key "C-d u" >}} |
 | From Open Anything | {{< key "C-d p" >}} → **User management** | {{< key "C-d p" >}} → **user management** |
 
-It exists on PostgreSQL (and the PostgreSQL-based Greenplum and Redshift) and on MySQL, MariaDB and SingleStore.
+It exists on PostgreSQL (and the PostgreSQL-based CockroachDB, Greenplum and Redshift; CockroachDB has table grants but no column grants) and on MySQL, MariaDB and SingleStore.
 Elsewhere both UIs say `user management is not supported by clickhouse`.
 
 | | PostgreSQL | MySQL family |

@@ -52,6 +52,9 @@ func (s *session) PlanAdmin(op db.AdminOp, ref db.ObjRef, opts map[string]string
 	newName := strings.TrimSpace(opts["new_name"])
 	switch op {
 	case db.OpCreateDatabase:
+		if s.crdb {
+			return []db.Statement{crdbCreateDatabase(ref.Name, opts)}, nil
+		}
 		t := "CREATE DATABASE " + ident(ref.Name)
 		if enc := opts["encoding"]; enc != "" {
 			t += " ENCODING " + lit(enc)
@@ -104,6 +107,9 @@ func (s *session) PlanAdmin(op db.AdminOp, ref db.ObjRef, opts map[string]string
 		if word != "TABLE" {
 			return nil, fmt.Errorf("cannot truncate a %s", strings.ToLower(word))
 		}
+		if s.crdb {
+			return s.crdbTruncate(ref, qn, opts)
+		}
 		t := "TRUNCATE TABLE " + qn
 		if opt(opts, "restart_identity") {
 			t += " RESTART IDENTITY"
@@ -115,6 +121,9 @@ func (s *session) PlanAdmin(op db.AdminOp, ref db.ObjRef, opts map[string]string
 	case db.OpClone:
 		if word != "TABLE" || newName == "" {
 			return nil, errors.New("clone: needs a table and new_name")
+		}
+		if s.crdb {
+			return s.crdbClone(ref, qn, newName, opt(opts, "with_data"))
 		}
 		nq := qname(ref.Schema, newName)
 		out := []db.Statement{stmt("CREATE TABLE " + nq + " (LIKE " + qn + " INCLUDING ALL)")}
@@ -264,6 +273,9 @@ func (s *session) PlanTable(old, new *db.TableDef) ([]db.Statement, error) {
 	cons, pk, err := s.constraintNames(&o)
 	if err != nil {
 		return nil, err
+	}
+	if s.crdb {
+		return s.crdbPlanAlter(&o, &n, cons, pk)
 	}
 	return planAlter(&o, &n, cons, pk)
 }

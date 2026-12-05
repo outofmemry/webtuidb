@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "webtuidb/internal/db/cockroach"
 	_ "webtuidb/internal/db/greenplum"
 	_ "webtuidb/internal/db/redshift"
 	_ "webtuidb/internal/db/singlestore"

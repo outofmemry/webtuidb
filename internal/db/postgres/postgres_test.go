@@ -381,9 +381,12 @@ func TestEncodingOnlyUTF8(t *testing.T) {
 }
 
 func TestWantTx(t *testing.T) {
-	plain := []db.Statement{{Text: "ALTER TABLE t ADD c int"}}
+	plain := []db.Statement{{Text: "ALTER TABLE t ADD c int"}, {Text: "UPDATE t SET c = 1"}}
 	if !wantTx(true, plain) || wantTx(false, plain) {
 		t.Error("Transactions capability not honoured")
+	}
+	if wantTx(true, plain[:1]) {
+		t.Error("one statement is its own implicit transaction: no BEGIN needed")
 	}
 	if wantTx(true, append(plain, db.Statement{Text: "CREATE INDEX CONCURRENTLY i ON t (c)"})) {
 		t.Error("CONCURRENTLY cannot run in a transaction")

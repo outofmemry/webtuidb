@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -96,6 +97,9 @@ func (w *Workspace) backupAction(restore bool) tea.Cmd {
 	}
 	if w.jobCancel != nil {
 		return w.a.fail(fmt.Errorf("another export, import, backup or search is still running (cancel it first)"))
+	}
+	if sb, ok := w.sess.(db.SQLBackup); ok { // the server backs up itself, to a location it reaches
+		return w.sqlBackup(sb, verb, dbName, restore)
 	}
 	// T-P3-17: say a missing tool before the form is filled in (a pg restore picks psql or pg_restore by the file).
 	// The form still opens, because Ctrl+t inside it is where the path gets set.
@@ -406,4 +410,99 @@ func (w *Workspace) runBackup(cmd *exec.Cmd, verb, name, out string, restore boo
 		}
 		return err
 	}, func() (string, tea.Cmd) { return verb + " finished: " + name, nil })
+}
+
+// sqlBackup is the backup dialog of an engine whose server runs the backup (db.SQLBackup): a location on the
+// server's side instead of a local file, the statements shown and gated, then run one by one as a job.
+func (w *Workspace) sqlBackup(sb db.SQLBackup, verb, dbName string, restore bool) tea.Cmd {
+	pre := strings.ToLower(verb) + "."
+	mem := w.a.d.State.BackupOptions(w.conn.Name)
+	f := newForm(verb+" "+dbName, []formField{
+		{Key: "location", Label: "Location (on the server)", Kind: fText, Value: mem[pre+"location"], Hint: sb.BackupLocationHint()},
+		{Key: "newdb", Label: "Restore into a new database", Kind: fText, Hint: "empty: replace " + dbName + " (the current copy is kept under another name)", Show: func(map[string]string) bool { return restore }},
+	}, func(v map[string]string) tea.Cmd {
+		loc := strings.TrimSpace(v["location"])
+		var stmts []db.Statement
+		var err error
+		if restore {
+			stmts, err = sb.PlanRestore(dbName, loc, strings.TrimSpace(v["newdb"]))
+		} else {
+			stmts, err = sb.PlanBackup(dbName, loc)
+		}
+		if err != nil {
+			return w.a.fail(err)
+		}
+		cur := w.a.d.State.BackupOptions(w.conn.Name)
+		if cur == nil {
+			cur = map[string]string{}
+		}
+		cur[pre+"location"] = loc
+		w.a.d.State.SetBackupOptions(w.conn.Name, cur)
+		run := func() tea.Cmd { return w.runSQLBackup(stmts, verb+" "+dbName) }
+		w.a.push(&confirmDlg{title: fmt.Sprintf("%s %s?", verb, dbName), lines: append([]string{"The server runs:"}, stmtTexts(stmts)...), yes: verb, danger: restore,
+			onYes: func() tea.Cmd { return w.gate(stmts, run) }})
+		return nil
+	})
+	f.validate = func(v map[string]string) error {
+		if strings.TrimSpace(v["location"]) == "" {
+			return fmt.Errorf("a location is required")
+		}
+		return nil
+	}
+	f.submit = "Enter: continue"
+	w.a.push(f)
+	return nil
+}
+
+// runSQLBackup runs the statements as the workspace job, each logged to the console and the history, with the
+// rows the server answers (a job id, sizes) in the run dialog.
+func (w *Workspace) runSQLBackup(stmts []db.Statement, title string) tea.Cmd {
+	d := &backupRunDlg{w: w, title: title, running: true}
+	w.a.push(d)
+	return w.job(strings.ToLower(title), func(ctx context.Context, sess db.Session, report func(func() tea.Cmd)) error {
+		for _, st := range stmts {
+			text := st.Shown()
+			report(func() tea.Cmd { d.add("> " + text); return nil })
+			start := time.Now()
+			res, err := sess.Exec(ctx, st.Text, 0)
+			dur := time.Since(start)
+			report(func() tea.Cmd { w.record(text, "backup", dur, err); return nil })
+			if err != nil {
+				msg := "✗ " + err.Error()
+				if ctx.Err() != nil {
+					msg = "-- cancelled"
+				}
+				report(func() tea.Cmd { d.add(msg); d.running = false; return nil })
+				return err
+			}
+			for _, line := range resultLines(res) {
+				report(func() tea.Cmd { d.add(line); return nil })
+			}
+		}
+		report(func() tea.Cmd { d.add("✓ done"); d.running, d.ok = false, true; return nil })
+		return nil
+	}, func() (string, tea.Cmd) { return title + " finished", nil })
+}
+
+// resultLines renders a statement's result as text lines: a header and one tab-separated line per row.
+func resultLines(res *db.Result) []string {
+	if res == nil || !res.HasRows {
+		if res != nil && res.Message != "" {
+			return strings.Split(res.Message, "\n")
+		}
+		return nil
+	}
+	var names []string
+	for _, c := range res.Columns {
+		names = append(names, c.Name)
+	}
+	out := []string{strings.Join(names, "\t")}
+	for _, r := range res.Rows {
+		cells := make([]string, len(r))
+		for i, v := range r {
+			cells[i] = db.FormatValue(v)
+		}
+		out = append(out, strings.Join(cells, "\t"))
+	}
+	return out
 }

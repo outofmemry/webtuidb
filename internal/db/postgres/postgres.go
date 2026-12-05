@@ -59,7 +59,7 @@ func (d driver) Name() string {
 }
 
 func (d driver) Open(ctx context.Context, c config.Connection, dial db.DialFunc) (db.Session, error) {
-	s := &session{c: c, dial: dial, cols: map[string][]string{}, caps: caps, reset: resetSQL(d.name)}
+	s := &session{c: c, dial: dial, cols: map[string][]string{}, caps: caps, reset: resetSQL(d.name), crdb: d.name == config.Cockroach}
 	if d.adjust != nil {
 		d.adjust(&s.caps)
 	}
@@ -68,6 +68,9 @@ func (d driver) Open(ctx context.Context, c config.Connection, dial db.DialFunc)
 		return nil, err
 	}
 	s.pool, s.dbName, s.schema, s.version = p, p.name, p.schema, p.version
+	if s.crdb {
+		return &crdbSession{s}, nil
+	}
 	return s, nil
 }
 
@@ -140,6 +143,7 @@ type session struct {
 	dial  db.DialFunc
 	caps  db.Capabilities
 	reset string // see resetSQL
+	crdb  bool   // CockroachDB: its own version string, catalog gaps and query list (cockroach.go)
 
 	mu      sync.RWMutex
 	pool    *pool
@@ -186,11 +190,18 @@ func (s *session) connect(ctx context.Context, database string) (*pool, error) {
 	var name, schema, version string
 	err = p.use(ctx, func(c *conn) error {
 		version, _, _ = strings.Cut(c.PgConn().ParameterStatus("server_version"), " ")
+		if s.crdb {
+			var full string
+			if err := c.QueryRow(ctx, "SELECT version()").Scan(&full); err != nil {
+				return err
+			}
+			version = crdbVersion(full)
+		}
 		return c.QueryRow(ctx, "SELECT current_database()::text, coalesce(current_schema()::text, 'public')").Scan(&name, &schema)
 	})
 	if err != nil {
 		p.close()
-		return nil, fmt.Errorf("connect to postgres: %w", err)
+		return nil, fmt.Errorf("connect to %s: %w", map[bool]string{false: "postgres", true: "cockroachdb"}[s.crdb], err)
 	}
 	p.name, p.schema, p.version = name, schema, version
 	return p, nil
@@ -201,6 +212,9 @@ func (s *session) Caps() db.Capabilities { return s.caps }
 func (s *session) ServerInfo() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.crdb {
+		return s.version // "CockroachDB v25.4.1"
+	}
 	return "PostgreSQL " + s.version
 }
 

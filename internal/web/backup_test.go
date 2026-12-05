@@ -4,9 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 	"webtuidb/internal/config"
+	"webtuidb/internal/db"
 	"webtuidb/internal/ui"
 )
 
@@ -121,5 +124,50 @@ func TestRestoreIntoNewDatabase(t *testing.T) {
 	}
 	if o := e.s.o.State.BackupOptions("c1"); o["restore.format"] != "custom" || o["backup.file"] != "" || o["restore.file"] != "" {
 		t.Fatalf("remembered options = %v", o)
+	}
+}
+
+// sqlBackupSess is the fake session of an engine whose server runs the backup (db.SQLBackup).
+type sqlBackupSess struct{ *fakeSess }
+
+func (sqlBackupSess) BackupLocationHint() string { return "nodelocal://1/dir" }
+func (sqlBackupSess) PlanBackup(d, loc string) ([]db.Statement, error) {
+	return []db.Statement{{Text: "BACKUP DATABASE " + d + " INTO '" + loc + "'"}}, nil
+}
+func (sqlBackupSess) PlanRestore(d, loc, into string) ([]db.Statement, error) {
+	return []db.Statement{{Text: "RESTORE DATABASE " + d + " FROM LATEST IN '" + loc + "' AS " + into}}, nil
+}
+
+func TestSQLBackupRunsOnTheServer(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	e := newEnv(t, "alert1")
+	e.s.o.Connect = func(ctx context.Context, c config.Connection) (*ui.Opened, error) {
+		return &ui.Opened{Sess: sqlBackupSess{e.fake}, Password: c.Password}, nil
+	}
+	id := e.open()
+	if o := e.ok("GET", "/api/sessions/"+id+"/backup/options", nil); o["server"].(map[string]any)["hint"] != "nodelocal://1/dir" {
+		t.Fatalf("options must say where a location goes: %v", o)
+	}
+	// a location is not a local file: it is not confined to the backups folder
+	rev := e.ok("POST", "/api/sessions/"+id+"/backup", map[string]any{"File": "nodelocal://1/b"})
+	if rev["display"] != "BACKUP DATABASE app INTO 'nodelocal://1/b';" || rev["server"] != true {
+		t.Fatalf("review %v", rev)
+	}
+	if code, _ := e.call("POST", "/api/sessions/"+id+"/restore", map[string]any{"File": "nodelocal://1/b", "NewDatabase": "copy", "Run": true}, "tok"); code != 409 {
+		t.Fatalf("an unconfirmed restore must be gated: %d", code)
+	}
+	run := e.ok("POST", "/api/sessions/"+id+"/restore", map[string]any{"File": "nodelocal://1/b", "NewDatabase": "copy", "Run": true, "Confirmed": true})
+	jid := run["job"].(string)
+	for range 100 {
+		if j := e.ok("GET", "/api/sessions/"+id+"/jobs/"+jid, nil); j["done"] == true {
+			if j["error"] != "" && j["error"] != nil {
+				t.Fatalf("job %v", j)
+			}
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !slices.Contains(e.fake.execs, "RESTORE DATABASE app FROM LATEST IN 'nodelocal://1/b' AS copy") {
+		t.Fatalf("not run: %v", e.fake.execs)
 	}
 }

@@ -499,3 +499,23 @@ func TestWhereText(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 }
+
+// CockroachDB runs the statement inside FROM [ ... ]: only a read in there keeps the whole statement a read.
+func TestIsReadOnlyCockroachBrackets(t *testing.T) {
+	for stmt, want := range map[string]bool{
+		"SELECT * FROM [DELETE FROM t RETURNING *]":                   false,
+		"select a from [ update t set a = 1 returning a ]":            false,
+		"SELECT * FROM x, [CANCEL QUERY '1']":                         false,
+		"SELECT * FROM t JOIN [BACKUP DATABASE d INTO 'x'] b ON true": false,
+		"SELECT * FROM [EXPLAIN ANALYZE DELETE FROM t]":               false,
+		"SELECT count(*) FROM [SHOW TABLES]":                          true,
+		"SELECT * FROM [SELECT 1]":                                    true,
+		"SELECT * FROM [EXPLAIN SELECT 1]":                            true,
+		"SELECT a[1], ARRAY[2] FROM t WHERE b[idx] = 3":               true,
+		"SELECT '[DELETE' FROM t":                                     true,
+	} {
+		if got := IsReadOnly("postgres", stmt); got != want {
+			t.Errorf("%q: %v", stmt, got)
+		}
+	}
+}

@@ -328,7 +328,12 @@ func (s *session) Rows(ctx context.Context, q db.RowQuery) (*db.Result, error) {
 
 func (s *session) Count(ctx context.Context, q db.RowQuery, estimate bool) (db.Count, error) {
 	q.ObjRef = s.ref(q.ObjRef)
-	if estimate && len(q.Filters.Active()) == 0 {
+	if estimate && len(q.Filters.Active()) == 0 && s.crdb {
+		n, err := s.crdbEstimate(ctx, q.ObjRef)
+		if err == nil && n > 0 {
+			return db.Count{N: n}, nil
+		}
+	} else if estimate && len(q.Filters.Active()) == 0 {
 		n := int64(-1)
 		err := s.query(ctx, `SELECT CASE WHEN c.relkind IN ('r','m','p') THEN c.reltuples::bigint ELSE -1 END
 			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
@@ -377,7 +382,11 @@ func noTx(text string) bool {
 }
 
 // wantTx: one transaction for the batch, unless the engine has none (Vertica has no BEGIN) or a statement cannot run in one.
+// A single statement runs in its own implicit transaction, which is just as atomic.
 func wantTx(transactions bool, stmts []db.Statement) bool {
+	if len(stmts) == 1 {
+		return false
+	}
 	for _, st := range stmts {
 		transactions = transactions && !noTx(st.Text)
 	}
@@ -398,6 +407,32 @@ func (s *session) Apply(ctx context.Context, stmts []db.Statement) error {
 	s.colMu.Lock()
 	s.cols = map[string][]string{} // structure may change
 	s.colMu.Unlock()
+	if s.crdb {
+		if done, err := s.crdbApply(ctx, stmts); done {
+			return err
+		}
+	}
+	return s.applyBody(ctx, stmts)
+}
+
+// applyBody runs stmts, in one transaction when the engine and the statements allow it. CockroachDB aborts a
+// transaction that lost a conflict with 40001 and expects the client to run it again: it rolled back, so the
+// batch is retried as a whole, a few times.
+func (s *session) applyBody(ctx context.Context, stmts []db.Statement) error {
+	err := s.applyOnce(ctx, stmts)
+	for i := 0; s.crdb && i < 3 && isRetry(err) && ctx.Err() == nil; i++ {
+		time.Sleep(time.Duration(50<<i) * time.Millisecond)
+		err = s.applyOnce(ctx, stmts)
+	}
+	return err
+}
+
+func isRetry(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "40001"
+}
+
+func (s *session) applyOnce(ctx context.Context, stmts []db.Statement) error {
 	useTx := wantTx(s.caps.Transactions, stmts)
 	return s.use(ctx, func(c *conn) error {
 		var ex execer = c.Conn
@@ -408,6 +443,12 @@ func (s *session) Apply(ctx context.Context, stmts []db.Statement) error {
 				return fmt.Errorf("begin: %w", err)
 			}
 			ex = tx
+			if s.crdb { // DDL must stay in the batch's transaction: CockroachDB 25+ commits before each DDL by default
+				if _, err := tx.Exec(ctx, crdbKeepDDL); err != nil && !isUnknownSetting(err) {
+					tx.Rollback(context.Background())
+					return fmt.Errorf("begin: %w", err)
+				}
+			}
 		}
 		for _, st := range stmts {
 			if _, err := ex.Exec(ctx, st.Text, st.Args...); err != nil {
@@ -434,6 +475,9 @@ func firstLine(s string) string {
 }
 
 func (s *session) Processes(ctx context.Context) ([]db.ProcessInfo, error) {
+	if s.crdb {
+		return s.crdbProcesses(ctx)
+	}
 	var out []db.ProcessInfo
 	err := s.query(ctx, `SELECT pid::text, coalesce(usename, '')::text, coalesce(datname, '')::text, coalesce(state, '')::text,
 		coalesce(extract(epoch FROM now() - query_start), 0)::float8, coalesce(query, '')
@@ -454,6 +498,9 @@ func (s *session) Processes(ctx context.Context) ([]db.ProcessInfo, error) {
 func (s *session) Kill(ctx context.Context, id string) error {
 	if s.c.ReadOnly {
 		return errReadOnly
+	}
+	if s.crdb {
+		return s.crdbKill(ctx, id)
 	}
 	pid, err := strconv.Atoi(id)
 	if err != nil {

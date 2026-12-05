@@ -1,4 +1,4 @@
-// webtuidb is a terminal TablePlus: connect to PostgreSQL, MySQL, MariaDB, Redshift, Greenplum, Vertica, SingleStore, ClickHouse, Cassandra, DynamoDB, Redis and MongoDB,
+// webtuidb is a terminal TablePlus: connect to PostgreSQL, MySQL, MariaDB, Redshift, Greenplum, Vertica, SingleStore, CockroachDB, ClickHouse, Cassandra, DynamoDB, Redis and MongoDB,
 // browse and edit data, and run queries, with tmux-style prefix key bindings.
 package main
 
@@ -75,7 +75,7 @@ func run() error {
 	themeInst := flag.String("theme-install", "", "install a theme from a git `url`[@ref] into the themes folder and exit")
 	themeUpd := flag.Bool("theme-update", false, "git pull every installed theme and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: webtuidb [flags] [connection-name | URL]\n       webtuidb --frontend [--listen addr] [--open]\n\n  URL: postgresql:// mysql:// mariadb:// redshift:// greenplum:// vertica:// singlestore:// clickhouse:// cassandra:// dynamodb:// redis:// mongodb://\n\nflags:\n")
+		fmt.Fprintf(os.Stderr, "usage: webtuidb [flags] [connection-name | URL]\n       webtuidb --frontend [--listen addr] [--open]\n\n  URL: postgresql:// mysql:// mariadb:// redshift:// greenplum:// vertica:// singlestore:// cockroachdb:// clickhouse:// cassandra:// dynamodb:// redis:// mongodb://\n\nflags:\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

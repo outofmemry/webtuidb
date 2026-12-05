@@ -17,7 +17,7 @@ func ExplainStatement(mode, stmt string) string {
 		return "EXPLAIN (FORMAT JSON, ANALYZE false) " + stmt
 	case "mysql":
 		return "EXPLAIN FORMAT=JSON " + stmt
-	case "clickhouse":
+	case "clickhouse", "cockroach":
 		return "EXPLAIN " + stmt
 	}
 	return ""
@@ -57,6 +57,8 @@ func ExplainTree(dialect string, res *Result) ([]ExplainNode, error) {
 			return nil, fmt.Errorf("explain: not a MySQL JSON plan")
 		}
 		myWalk("plan", doc, -1, &out)
+	case "cockroach":
+		out = crdbTree(text)
 	default:
 		for _, l := range strings.Split(text, "\n") {
 			if t := strings.TrimLeft(l, " \t"); t != "" {
@@ -162,4 +164,36 @@ func sortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// crdbTree reads CockroachDB's EXPLAIN tree: "• name" opens a node, its depth is the column of the bullet
+// (four per level), and the "│ key: value" lines under it add the table and the row estimate.
+// The header (distribution, vectorized) and the index recommendations after the tree are left out.
+func crdbTree(text string) []ExplainNode {
+	var out []ExplainNode
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.TrimRight(l, "\r")
+		if i := strings.Index(l, "• "); i >= 0 {
+			out = append(out, ExplainNode{Depth: len([]rune(l[:i])) / 4, Label: strings.TrimSpace(l[i+len("• "):])})
+			continue
+		}
+		if len(out) == 0 {
+			continue
+		}
+		if strings.TrimSpace(l) == "" && !strings.ContainsAny(l, "│└") {
+			break // the blank line after the tree: index recommendations follow
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(l, " │└─")), ": ")
+		if !ok {
+			continue
+		}
+		n := &out[len(out)-1]
+		switch k {
+		case "table":
+			n.Label += " on " + v
+		case "estimated row count":
+			n.Rows, _, _ = strings.Cut(v, " ")
+		}
+	}
+	return out
 }

@@ -17,5 +17,6 @@ Each page covers the connection fields and defaults, TLS, what the sidebar lists
   {{< card link="dynamodb" title="DynamoDB" subtitle="Regions, Query or Scan, PartiQL, ExecuteTransaction, table specs." >}}
   {{< card link="redis" title="Redis" subtitle="Keys as tables, folders by colon, MULTI/EXEC, stream paging." >}}
   {{< card link="mongodb" title="MongoDB" subtitle="Collections, shell JavaScript, raw filter documents, update documents." >}}
+  {{< card link="cockroachdb" title="CockroachDB" subtitle="The PostgreSQL driver with every feature: schema_locked tables, table rebuilds, SHOW CLUSTER QUERIES, server BACKUP." >}}
   {{< card link="profiles" title="Profile drivers" subtitle="Redshift, Greenplum, Vertica and SingleStore: what is switched off and why." >}}
 {{< /cards >}}

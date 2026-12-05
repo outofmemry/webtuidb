@@ -46,6 +46,16 @@ services:
     ports: ["127.0.0.1:53307:3306"]
     volumes: ["./testdata/seed/mariadb.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"]
     healthcheck: {test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"], interval: 3s, timeout: 3s, retries: 40}
+  cockroach:
+    image: cockroachdb/cockroach:v26.4.2
+    command: ["start-single-node", "--insecure"]
+    environment: {COCKROACH_DATABASE: webtuidb, COCKROACH_USER: webtuidb}
+    ports: ["127.0.0.1:56257:26257"]
+    # Init scripts run once, as root, in COCKROACH_DATABASE: admin is for the users, process-list and backup tests.
+    volumes:
+      - "./testdata/seed/cockroach-admin.sql:/docker-entrypoint-initdb.d/00-admin.sql:ro"
+      - "./testdata/seed/cockroach.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"
+    healthcheck: {test: ["CMD", "curl", "-fs", "http://localhost:8080/health?ready=1"], interval: 3s, timeout: 3s, retries: 40}
   cassandra:
     image: cassandra:5.0
     ports: ["127.0.0.1:59042:9042"]

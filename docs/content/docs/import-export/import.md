@@ -153,7 +153,7 @@ A MySQL `DELIMITER` set in one 1 MiB chunk of a very large file is forgotten whe
 
 Neither dialog offers an on-conflict choice: both import with plain `INSERT`s and stop at the first error, such as a duplicate key. The engine supports two more modes, reachable through the HTTP API (`on_conflict`):
 
-| `on_conflict` | PostgreSQL | MySQL / MariaDB |
+| `on_conflict` | PostgreSQL, CockroachDB | MySQL / MariaDB |
 |---|---|---|
 | `""` or `stop` | plain `INSERT`; the first error stops the import | same |
 | `update` or `replace` | `INSERT … ON CONFLICT (primary key) DO UPDATE SET` every imported non-key column; `ON CONFLICT DO NOTHING` when only key columns are imported | `INSERT … ON DUPLICATE KEY UPDATE col = VALUES(col)` |

@@ -52,6 +52,7 @@ var darkPalette = map[string]string{
 	"driver.mariadb":   "#c49a6c",
 	"driver.cassandra": "#73daca", "driver.dynamodb": "#ff9e64",
 	"driver.redshift": "#7dcfff", "driver.greenplum": "#9ece6a", "driver.vertica": "#bb9af7", "driver.singlestore": "#ff9e64",
+	"driver.cockroachdb": "#9d7cd8",
 }
 
 var lightPalette = map[string]string{
@@ -67,6 +68,7 @@ var lightPalette = map[string]string{
 	"driver.mariadb":   "#7a5a2e",
 	"driver.cassandra": "#1a7a66", "driver.dynamodb": "#b25000",
 	"driver.redshift": "#007c91", "driver.greenplum": "#3a7d0a", "driver.vertica": "#7b3fc4", "driver.singlestore": "#b25000",
+	"driver.cockroachdb": "#5b3fa8",
 }
 
 // variant is base with over laid on top.

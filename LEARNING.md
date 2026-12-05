@@ -416,7 +416,8 @@ doc again, then follow them in the code with the files open.
 
 **Then a profile**, five minutes: `internal/db/redshift/profile.go` and `internal/db/all/all.go`.
 A profile is `postgres.New(name, adjust)` with capabilities switched off. `vertica`, `greenplum`,
-`singlestore` are the same pattern.
+`singlestore` are the same pattern. `cockroachdb` is a profile too, but one that keeps every capability: its
+differences (schema_locked, the table rebuild, `SHOW CLUSTER QUERIES`) live in `postgres/cockroach.go`, keyed on `s.crdb`.
 
 **Then the differences**
 

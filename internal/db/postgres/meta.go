@@ -12,8 +12,12 @@ import (
 )
 
 func (s *session) Schemas(ctx context.Context) ([]string, error) {
+	extra := ""
+	if s.crdb {
+		extra = crdbSchemaFilter
+	}
 	return s.strings(ctx, `SELECT nspname::text FROM pg_namespace
-		WHERE nspname !~ '^pg_(toast|temp)' AND nspname NOT IN ('information_schema', 'pg_catalog') ORDER BY 1`)
+		WHERE nspname !~ '^pg_(toast|temp)' AND nspname NOT IN ('information_schema', 'pg_catalog')`+extra+` ORDER BY 1`)
 }
 
 var kindOf = map[string]db.Kind{"table": db.KindTable, "view": db.KindView, "matview": db.KindMatView,
@@ -60,9 +64,16 @@ func (s *session) Objects(ctx context.Context, schema string) ([]db.Object, erro
 func (s *session) columns(ctx context.Context, ref db.ObjRef) ([]db.Column, error) {
 	ref = s.ref(ref)
 	var out []db.Column
+	hidden := map[string]bool{}
+	if s.crdb {
+		var err error
+		if hidden, err = s.crdbHidden(ctx, ref); err != nil {
+			return nil, fmt.Errorf("list columns of %s: %w", ref.Name, err)
+		}
+	}
 	err := s.query(ctx, `SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull,
 			coalesce(pg_get_expr(d.adbin, d.adrelid), ''), a.attidentity::text, a.attgenerated::text,
-			pg_get_serial_sequence(format('%I.%I', n.nspname, c.relname), a.attname) IS NOT NULL,
+			CASE WHEN c.relkind IN ('r','p','f') THEN pg_get_serial_sequence(format('%I.%I', n.nspname, c.relname), a.attname) IS NOT NULL ELSE false END,
 			EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'p' AND a.attnum = ANY (k.conkey))
 		FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
@@ -87,7 +98,9 @@ func (s *session) columns(ctx context.Context, ref db.ObjRef) ([]db.Column, erro
 					c.Extra = "serial"
 				}
 			}
-			out = append(out, c)
+			if !hidden[c.Name] {
+				out = append(out, c)
+			}
 			return nil
 		})
 	if err != nil {
@@ -131,6 +144,9 @@ func (s *session) Indexes(ctx context.Context, ref db.ObjRef) ([]db.Index, error
 			var ix db.Index
 			if err := r.Scan(&ix.Name, &ix.Unique, &ix.Primary, &ix.Algorithm, &ix.Condition, &ix.Columns); err != nil {
 				return err
+			}
+			if s.crdb {
+				ix.Algorithm = crdbAlgo(ix.Algorithm)
 			}
 			out = append(out, ix)
 			return nil

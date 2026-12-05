@@ -377,6 +377,8 @@ func TestSideEffectFunc(t *testing.T) {
 		{"copy (select 1) to stdout", "copy"},
 		{`SELECT U&"d\0062link_exec"('a','b')`, "a unicode-escaped identifier"},
 		{"SELECT /* ok */ pg_terminate_backend(1)", "pg_terminate_backend"},
+		{"SELECT crdb_internal.reset_sql_stats()", "crdb_internal.reset_sql_stats"},
+		{"SELECT crdb_internal . force_error('x', 'y')", "crdb_internal . force_error"},
 		{"SELECT * FROM audit WHERE action = 'copy'", ""},
 		{"SELECT copy FROM t", ""},
 		{"SELECT 1 -- copy this later\n", ""},

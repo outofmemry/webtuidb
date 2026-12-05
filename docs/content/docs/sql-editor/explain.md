@@ -43,6 +43,7 @@ with {{< key "Up" >}} {{< key "Down" >}} {{< key "PgUp" >}} {{< key "PgDn" >}} a
 | Engine | Statement sent | Tree |
 | --- | --- | --- |
 | PostgreSQL, Greenplum | `EXPLAIN (FORMAT JSON, ANALYZE false) …` | node type, `using <index>`, `on <table>`, cost and rows |
+| CockroachDB | `EXPLAIN …` | the plan tree: node, table and estimated row count |
 | MySQL, MariaDB | `EXPLAIN FORMAT=JSON …` | one line per JSON object: `table orders (ALL)` with the access type, or the block name (`query_block`, `nested_loop`, `ordering_operation`…), cost and rows |
 | ClickHouse | `EXPLAIN …` | the plain-text plan, one step per line |
 | Redshift, Vertica, SingleStore | `EXPLAIN …` | the plain-text plan, one step per line |

@@ -485,9 +485,11 @@ func TestOnConflictNeedsPostgresDriver(t *testing.T) { // P2-51
 			t.Errorf("%s: %v", drv, err)
 		}
 	}
-	f := &fake{dialect: "postgres"}
-	if err := runCSV(f, "id,v\n1,a\n", Options{Header: true, OnConflict: "update", Driver: config.Postgres}); err != nil {
-		t.Error(err)
+	for _, drv := range []string{config.Postgres, config.Cockroach} {
+		f := &fake{dialect: "postgres"}
+		if err := runCSV(f, "id,v\n1,a\n", Options{Header: true, OnConflict: "update", Driver: drv}); err != nil || len(f.applied) == 0 {
+			t.Errorf("%s: %v", drv, err)
+		}
 	}
 }
 

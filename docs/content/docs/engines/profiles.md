@@ -14,6 +14,9 @@ Four engines speak the wire protocol of another: Redshift, Greenplum and Vertica
 | `greenplum` | PostgreSQL | 5432 | nothing | JSON plan tree | `DISCARD ALL` |
 | `vertica` | PostgreSQL | 5433 | schemas, views, triggers, materialized views, indexes, foreign keys, functions, sequences, rename database, transactions, process list, users, **catalog browsing** | plain text | none |
 | `singlestore` | MySQL | 3306 | triggers, foreign keys | plain text | — |
+| `cockroachdb` | PostgreSQL | 26257 | nothing (column reorder added) | plan tree | `DISCARD ALL` |
+
+CockroachDB keeps every capability and has its own page: [CockroachDB](../cockroachdb/).
 
 The status line names the driver. The server version comes from the base protocol, so Redshift, Greenplum and Vertica show "PostgreSQL" followed by the version the server reports.
 

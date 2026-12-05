@@ -41,7 +41,7 @@ Other messages you may meet at this step:
 
 | Engine | What `prefer` does | Typical message | Fix |
 |---|---|---|---|
-| PostgreSQL, Redshift, Greenplum, Vertica | tries TLS, falls back to plain | `tls error: server refused TLS connection` with `require` on a server without TLS | use `prefer` or `disable`, or enable `ssl` on the server. `verify-identity` is refused: `ssl_mode "…" is not supported by PostgreSQL (use disable, prefer, require, verify-ca or verify-full)` |
+| PostgreSQL, CockroachDB, Redshift, Greenplum, Vertica | tries TLS, falls back to plain | `tls error: server refused TLS connection` with `require` on a server without TLS | use `prefer` or `disable`, or enable `ssl` on the server. `verify-identity` is refused: `ssl_mode "…" is not supported by PostgreSQL (use disable, prefer, require, verify-ca or verify-full)` |
 | MySQL, MariaDB, SingleStore | tries TLS without checking the certificate, falls back to plain | `tls: failed to verify certificate: x509: … certificate is not standards compliant` with `verify-full` against a server's auto-generated certificate | use `require` (encrypted, unchecked), or give the server a proper certificate and set `ssl_ca` |
 | ClickHouse, Redis, DynamoDB | plain text (no opportunistic TLS) | `context deadline exceeded` with `require` against a server without TLS | use `disable`/`prefer` for a plain server, or enable TLS on the server |
 | MongoDB | plain text | `server selection error: context deadline exceeded, current topology: { … Last error: EOF }` with `require` against a plain server | as above |

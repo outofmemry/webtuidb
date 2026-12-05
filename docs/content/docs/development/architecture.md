@@ -19,7 +19,7 @@ weight: 40
             └──────────────────────────────────────────────┘
                                    │
           postgres · mysql · mariadb · clickhouse · cassandra · dynamodb · redis · mongo
-          (+ redshift, greenplum, vertica, singlestore as capability profiles)
+          (+ redshift, greenplum, vertica, singlestore, cockroachdb as capability profiles)
 ```
 
 One Go module, `webtuidb`, with a single `main` package at the root. Both front ends call the same engine; neither contains database logic of its own. That is the reason the [parity rules]({{< relref "parity" >}}) are enforceable.

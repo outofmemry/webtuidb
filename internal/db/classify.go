@@ -282,6 +282,9 @@ func IsReadOnly(dialect, stmt string) bool {
 		return true
 	}
 	up := upper(ts)
+	if dialect == "postgres" && bracketWrite(ts, up) {
+		return false
+	}
 	switch up[0] {
 	case "SELECT", "VALUES", "TABLE":
 		if dialect == "mysql" && advancesSequence(up) { // MariaDB: reading NEXTVAL moves the sequence
@@ -295,6 +298,29 @@ func IsReadOnly(dialect, stmt string) bool {
 	case "EXPLAIN":
 		if hasAny(up[1:], "ANALYZE", "ANALYSE") {
 			return !hasWrite(ts[1:]) // EXPLAIN ANALYZE runs the statement; EXECUTE/CALL/DO count as writes
+		}
+		return true
+	}
+	return false
+}
+
+// bracketWrite finds CockroachDB's statement source, FROM [stmt], holding anything but a read:
+// SELECT * FROM [DELETE FROM t RETURNING *] deletes. PostgreSQL has no such syntax, so on it this never matches
+// (a [ after FROM, JOIN or a comma is a syntax error there).
+func bracketWrite(ts []tok, up []string) bool {
+	for i := 1; i+1 < len(ts); i++ {
+		if ts[i].s != "[" || !(up[i-1] == "FROM" || up[i-1] == "JOIN" || ts[i-1].s == ",") {
+			continue
+		}
+		switch up[i+1] {
+		case "SELECT", "SHOW", "VALUES", "TABLE", "WITH":
+			if !hasWrite(ts[i+1:]) {
+				continue
+			}
+		case "EXPLAIN":
+			if !hasAny(up[i+1:], "ANALYZE", "ANALYSE") {
+				continue
+			}
 		}
 		return true
 	}

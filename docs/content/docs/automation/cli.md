@@ -12,7 +12,7 @@ connection to open. Flags take one or two dashes (`-keys` and `--keys` are the s
 usage: webtuidb [flags] [connection-name | URL]
        webtuidb --frontend [--listen addr] [--open]
 
-  URL: postgresql:// mysql:// mariadb:// redshift:// greenplum:// vertica:// singlestore:// clickhouse:// cassandra:// dynamodb:// redis:// mongodb://
+  URL: postgresql:// mysql:// mariadb:// redshift:// greenplum:// vertica:// singlestore:// cockroachdb:// clickhouse:// cassandra:// dynamodb:// redis:// mongodb://
 ```
 
 `webtuidb -help` prints this with the flag list and exits.

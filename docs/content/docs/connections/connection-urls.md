@@ -27,6 +27,7 @@ In the web form, the **Connection URL** field stays in step with the fields. Whe
 | Scheme | Driver |
 |---|---|
 | `postgresql://`, `postgres://` | `postgres` |
+| `cockroachdb://`, `cockroach://` | `cockroachdb` |
 | `redshift://`, `greenplum://`, `vertica://` | the PostgreSQL profiles |
 | `mysql://`, `mariadb://`, `singlestore://` | MySQL family |
 | `clickhouse://` | `clickhouse` (native protocol port) |

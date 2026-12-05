@@ -40,7 +40,7 @@ The terminal groups the fields under **Server**, **Workspace**, **Transport** an
 |---|---|---|
 | — / **Connection URL** | | web only: the whole connection as a URL, masked because it carries the password. It follows the fields as you type; typing or pasting a URL (or **Paste URL…**) and leaving the box fills the fields from it. **Show** / **Hide** unmask it |
 | **Name** | `name` | required, unique; how the connection appears in lists, history and `webtuidb <name>` |
-| **Driver** | `driver` | `postgres`, `mysql`, `mariadb`, `redshift`, `greenplum`, `vertica`, `singlestore`, `clickhouse`, `cassandra`, `dynamodb`, `redis` or `mongodb`. Changing it swaps the port for the new driver's default when the port was empty or another driver's default |
+| **Driver** | `driver` | `postgres`, `mysql`, `mariadb`, `redshift`, `greenplum`, `vertica`, `singlestore`, `cockroachdb`, `clickhouse`, `cassandra`, `dynamodb`, `redis` or `mongodb`. Changing it swaps the port for the new driver's default when the port was empty or another driver's default |
 | **Host** | `host` | server name or address; a new connection starts with `127.0.0.1` |
 | **Port** | `port` | 1-65535; empty means the driver's default (table below) |
 | **User** | `user` | the database login |
@@ -75,6 +75,7 @@ Settings that have no field are kept as they are when you edit in either form: `
 | Driver | Default port | Database means | Notes |
 |---|---|---|---|
 | `postgres` | 5432 | the database | Options are passed as connection parameters, for example `application_name=webtuidb ;; connect_timeout=5` |
+| `cockroachdb` | 26257 | the database | Options are passed as connection parameters, for example `application_name=webtuidb ;; connect_timeout=5` |
 | `redshift` | 5439 | the database | the PostgreSQL driver with Redshift's capabilities (no indexes, triggers, materialized views or process list) |
 | `greenplum` | 5432 | the database | PostgreSQL driver profile |
 | `vertica` | 5433 | the database | PostgreSQL driver profile |

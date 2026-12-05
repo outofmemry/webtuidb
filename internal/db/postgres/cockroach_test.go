@@ -1,0 +1,88 @@
+package postgres
+
+import (
+	"slices"
+	"testing"
+
+	"webtuidb/internal/db"
+)
+
+func TestCrdbVersion(t *testing.T) {
+	for in, want := range map[string]string{
+		"CockroachDB CCL v25.4.1 (aarch64-unknown-linux-gnu, built 2025/11/01, go1.23.12)": "CockroachDB v25.4.1",
+		"CockroachDB OSS v23.1.0 (x86_64)":                                                 "CockroachDB v23.1.0",
+		"Something else (x)":                                                               "Something else",
+	} {
+		if got := crdbVersion(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+func TestCrdbNeedsRebuild(t *testing.T) {
+	old := &db.TableDef{Columns: []db.Column{{Name: "a", Type: "bigint"}, {Name: "b", Type: "text"}, {Name: "c", Type: "text"}}}
+	col := func(name, orig, typ string) db.Column { return db.Column{Name: name, OrigName: orig, Type: typ} }
+	for _, c := range []struct {
+		cols []db.Column
+		want bool
+	}{
+		{[]db.Column{col("a", "a", "bigint"), col("b", "b", "text"), col("c", "c", "text")}, false},
+		{[]db.Column{col("a", "a", "bigint"), col("bb", "b", "TEXT"), col("d", "", "int")}, false}, // rename, drop, add at the end
+		{[]db.Column{col("a", "a", "bigint"), col("c", "c", "text"), col("b", "b", "text")}, true}, // moved
+		{[]db.Column{col("a", "a", "bigint"), col("b", "b", "varchar(4)")}, true},                  // type change
+		{[]db.Column{col("a", "a", "bigint"), col("d", "", "int"), col("b", "b", "text")}, true},   // added in the middle
+	} {
+		if got := crdbNeedsRebuild(old, &db.TableDef{Columns: c.cols}); got != c.want {
+			t.Errorf("%+v: %v", c.cols, got)
+		}
+	}
+}
+
+func TestCrdbSplitLock(t *testing.T) {
+	st := func(s string) db.Statement { return db.Statement{Text: s} }
+	in := []db.Statement{st(`ALTER TABLE "public"."t" SET (schema_locked = false)`), st(`ALTER TABLE c SET (schema_locked = false)`),
+		st("CREATE TABLE x (a int)"), st("DROP TABLE y"),
+		st(`ALTER TABLE "public"."t2" SET (schema_locked = true)`), st(`ALTER TABLE c SET (schema_locked = true)`),
+		{Text: "CREATE TRIGGER z", Display: "CREATE TRIGGER z" + crdbAfterCommit}}
+	un, lk, body, post := crdbSplitLock(in)
+	if !slices.Equal(un, []string{`"public"."t"`, "c"}) || len(lk) != 2 || lk[0] != in[4].Text || len(body) != 2 || len(post) != 1 {
+		t.Errorf("%v %v %v %v", un, lk, body, post)
+	}
+	if un, lk, body, _ := crdbSplitLock(in[2:4]); un != nil || lk != nil || len(body) != 2 {
+		t.Error("a batch without locks is left alone")
+	}
+	if un, lk, _, _ := crdbSplitLock([]db.Statement{st("CREATE TABLE n (LIKE o)"), in[4]}); un != nil || len(lk) != 1 {
+		t.Error("a trailing lock alone is a new table")
+	}
+}
+
+func TestCrdbTouchedAndTriggerRename(t *testing.T) {
+	body := []db.Statement{{Text: "ALTER TABLE child RENAME CONSTRAINT f TO g"}, {Text: "ALTER TABLE child ADD CONSTRAINT f FOREIGN KEY (p) REFERENCES t(id)"},
+		{Text: "ALTER TABLE child DROP CONSTRAINT g"}, {Text: `ALTER TABLE "public"."t" DROP CONSTRAINT x`}}
+	if got := crdbTouched(body, `"public"."t"`); !slices.Equal(got, []string{"child"}) {
+		t.Errorf("touched %v", got)
+	}
+	tr := "CREATE TRIGGER a AFTER INSERT ON public.old FOR EACH ROW EXECUTE FUNCTION f()"
+	if got := crdbTrigOnRe.ReplaceAllString(tr, ` ON "public"."new" $1 `); got != `CREATE TRIGGER a AFTER INSERT ON "public"."new" FOR EACH ROW EXECUTE FUNCTION f()` {
+		t.Errorf("trigger %s", got)
+	}
+}
+
+func TestCrdbAdmin(t *testing.T) {
+	if st := crdbCreateDatabase("d", map[string]string{"encoding": "UTF8"}); st.Text != `CREATE DATABASE "d" ENCODING 'UTF8'` {
+		t.Errorf("create database %s", st.Text)
+	}
+	s := &session{crdb: true}
+	st, err := s.PlanAdmin(db.OpTruncate, db.ObjRef{Schema: "public", Name: "t", Kind: db.KindTable}, map[string]string{"cascade": "true"})
+	if err != nil || len(st) != 1 || st[0].Text != `TRUNCATE TABLE "public"."t" CASCADE` {
+		t.Errorf("truncate %v %v", st, err)
+	}
+	for am, want := range map[string]string{"prefix": "btree", "inverted": "gin", "hash": "hash"} {
+		if crdbAlgo(am) != want {
+			t.Errorf("%s", am)
+		}
+	}
+	if ix := crdbIndex(db.Index{Algorithm: "prefix"}); ix.Algorithm != "" {
+		t.Errorf("btree is the default: %+v", ix)
+	}
+}

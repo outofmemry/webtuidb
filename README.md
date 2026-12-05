@@ -59,7 +59,7 @@ webtuidb --mcp              # the MCP server over stdio
 Every action is **prefix, then a key**. The default prefix is `Ctrl+d`; press `Ctrl+d ?` for the keys of the pane you are in. Start with [your first connection](https://outofmemry.github.io/webtuidb/docs/getting-started/first-connection/).
 
 ## What it does
-- **Eight engines, one interface.** PostgreSQL, MySQL, MariaDB, ClickHouse, Cassandra, DynamoDB, Redis and MongoDB. Redshift, Greenplum and Vertica run on the PostgreSQL driver and SingleStore on MySQL's.
+- **Eight engines, one interface.** PostgreSQL, MySQL, MariaDB, ClickHouse, Cassandra, DynamoDB, Redis and MongoDB. CockroachDB, Redshift, Greenplum and Vertica run on the PostgreSQL driver and SingleStore on MySQL's.
 - **Edits wait for you.** Changes to cells and rows are kept as pending changes. You can preview the exact SQL, commit it, or discard it.
 - **Safe mode per connection.** Alert modes show you the statements and ask before running them. Safe modes ask for the database password.
 - **The terminal and the browser stay in step.** Both UIs have the same actions, menus, key bindings and settings, and CI checks that they match.

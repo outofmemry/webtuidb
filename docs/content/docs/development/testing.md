@@ -32,13 +32,14 @@ There are four layers of tests: Go unit tests that need nothing, parity tests th
 | `redis` | `redis:7` | 56379 | password `webtuidb` (no user name) | `testdata/seed/redis.txt`, loaded by the one-shot `redis-seed` service |
 | `mongo` | `mongo:7` | 57017 | `webtuidb` / `webtuidb`, `authSource=admin` | `testdata/seed/mongo.js` |
 | `mariadb` | `mariadb:11.4` | 53307 | `webtuidb` / `webtuidb`, database `webtuidb`; root password `root` | `testdata/seed/mariadb.sql` |
+| `cockroach` | `cockroachdb/cockroach:v26.4.2` | 56257 | `webtuidb` (insecure mode, no password, granted `admin`), database `webtuidb` | `testdata/seed/cockroach-admin.sql`, `testdata/seed/cockroach.sql` (the PostgreSQL seed with `serial_normalization = sql_sequence`) |
 | `cassandra` | `cassandra:5.0` | 59042 | `webtuidb` / `webtuidb` (superuser role) | `testdata/seed/cassandra.cql`, applied by the Cassandra tests |
 | `dynamodb` | `amazon/dynamodb-local:latest` | 58000 | any key pair (DynamoDB Local does not check); the tests use `webtuidb` / `webtuidb`, region `us-east-1` | `testdata/seed/dynamodb.json`, created by the DynamoDB tests |
 
 Details worth knowing:
 
-- `make up` is `docker compose up -d --wait postgres mysql clickhouse redis mongo mariadb cassandra dynamodb && docker compose run --rm redis-seed`. `--wait` blocks until every health check passes, so Cassandra (the slowest) can take a minute or two on a cold start.
-- The `initdb.d` seeds for PostgreSQL, MySQL, ClickHouse, MariaDB and MongoDB run only when the data directory is empty, which is why `make down` uses `-v`: bring them down and up again to get a pristine seed.
+- `make up` is `docker compose up -d --wait postgres mysql clickhouse redis mongo mariadb cassandra dynamodb cockroach && docker compose run --rm redis-seed`. `--wait` blocks until every health check passes, so Cassandra (the slowest) can take a minute or two on a cold start.
+- The `initdb.d` seeds for PostgreSQL, MySQL, ClickHouse, MariaDB, CockroachDB and MongoDB run only when the data directory is empty, which is why `make down` uses `-v`: bring them down and up again to get a pristine seed.
 - `redis-seed` pipes `redis.txt` through `redis-cli`; its first line is `FLUSHALL`, so re-running it resets the data set.
 - Cassandra is started with a patched `cassandra.yaml` (password authentication, user-defined functions and materialized views switched on). Its health check doubles as set-up: it logs in as the default superuser and creates the `webtuidb` role.
 - DynamoDB Local runs `-inMemory -sharedDb`: restarting the container empties it.
@@ -55,6 +56,7 @@ Setting `WEBTUIDB_INTEGRATION=1` un-skips every test that talks to a real server
 | `WEBTUIDB_TEST_URL_POSTGRES` | `postgresql://webtuidb:webtuidb@127.0.0.1:55432/webtuidb` |
 | `WEBTUIDB_TEST_URL_MYSQL` | `mysql://webtuidb:webtuidb@127.0.0.1:53306/webtuidb` |
 | `WEBTUIDB_TEST_URL_MARIADB` | `mariadb://webtuidb:webtuidb@127.0.0.1:53307/webtuidb` |
+| `WEBTUIDB_TEST_URL_COCKROACH` | `cockroachdb://webtuidb@127.0.0.1:56257/webtuidb?sslmode=disable` |
 | `WEBTUIDB_TEST_URL_CLICKHOUSE` | `clickhouse://webtuidb:webtuidb@127.0.0.1:59000/webtuidb` |
 | `WEBTUIDB_TEST_URL_REDIS` | `redis://:webtuidb@127.0.0.1:56379/0` |
 | `WEBTUIDB_TEST_URL_MONGODB` | `mongodb://webtuidb:webtuidb@127.0.0.1:57017/webtuidb?authSource=admin` |

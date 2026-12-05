@@ -1,0 +1,674 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"webtuidb/internal/db"
+)
+
+// CockroachDB speaks the PostgreSQL protocol and fills most of pg_catalog; these are the places where it
+// does not. crdb_internal is avoided on purpose: recent versions refuse it unless allow_unsafe_internals is set.
+
+var crdbVersionRe = regexp.MustCompile(`CockroachDB \w+ (v\S+)`)
+
+// crdbVersion turns "CockroachDB CCL v25.4.1 (aarch64-unknown-linux-gnu, ...)" into "CockroachDB v25.4.1".
+func crdbVersion(full string) string {
+	if m := crdbVersionRe.FindStringSubmatch(full); m != nil {
+		return "CockroachDB " + m[1]
+	}
+	if v, _, ok := strings.Cut(full, " ("); ok {
+		return v
+	}
+	return full
+}
+
+// crdbSchemaFilter leaves CockroachDB's virtual schemas out of the sidebar.
+const crdbSchemaFilter = ` AND nspname NOT IN ('crdb_internal', 'pg_extension')`
+
+// crdbHidden names the NOT VISIBLE columns (the implicit rowid of a table without a primary key): SELECT *
+// does not return them, so listing them would offer a key the grid never has.
+func (s *session) crdbHidden(ctx context.Context, ref db.ObjRef) (map[string]bool, error) {
+	names, err := s.strings(ctx, `SELECT column_name::text FROM information_schema.columns
+		WHERE table_schema = $1 AND table_name = $2 AND is_hidden = 'YES'`, ref.Schema, ref.Name)
+	m := map[string]bool{}
+	for _, n := range names {
+		m[n] = true
+	}
+	return m, err
+}
+
+// crdbEstimate is the row count of the newest table statistics (automatic statistics keep them fresh);
+// -1 when the table has none yet.
+func (s *session) crdbEstimate(ctx context.Context, ref db.ObjRef) (int64, error) {
+	n := int64(-1)
+	err := s.query(ctx, `SELECT row_count FROM [SHOW STATISTICS FOR TABLE `+db.PG.QualifiedName(ref)+`] ORDER BY created DESC LIMIT 1`,
+		nil, func(r pgx.Rows) error { return r.Scan(&n) })
+	return n, err
+}
+
+// crdbGrants lists table, view and sequence privileges per grantee.
+func (s *session) crdbGrants(ctx context.Context, add func(who, obj, privs string)) error {
+	return s.query(ctx, `SELECT grantee::text, table_schema || '.' || table_name, string_agg(privilege_type, ',' ORDER BY privilege_type)
+		FROM information_schema.role_table_grants
+		WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'crdb_internal', 'pg_extension')
+		GROUP BY 1, 2 ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var who, obj, privs string
+		if err := r.Scan(&who, &obj, &privs); err != nil {
+			return err
+		}
+		add(who, obj, privs)
+		return nil
+	})
+}
+
+// crdbProcesses lists the statements running on every node, except this one's own.
+func (s *session) crdbProcesses(ctx context.Context) ([]db.ProcessInfo, error) {
+	var out []db.ProcessInfo
+	err := s.query(ctx, `SELECT query_id::text, user_name::text, phase::text,
+			extract(epoch FROM now() - start)::float8, query::text
+		FROM [SHOW CLUSTER QUERIES] WHERE session_id <> (SELECT session_id FROM [SHOW session_id]) ORDER BY start`, nil,
+		func(r pgx.Rows) error {
+			var p db.ProcessInfo
+			var secs float64
+			if err := r.Scan(&p.ID, &p.User, &p.State, &secs, &p.Query); err != nil {
+				return err
+			}
+			p.Elapsed = time.Duration(secs * float64(time.Second))
+			out = append(out, p)
+			return nil
+		})
+	return out, err
+}
+
+var crdbQueryID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// crdbKill cancels one running statement (CANCEL QUERY); the session stays open, like pg_cancel_backend.
+func (s *session) crdbKill(ctx context.Context, id string) error {
+	if !crdbQueryID.MatchString(id) {
+		return fmt.Errorf("bad query id %q", id)
+	}
+	err := s.use(ctx, func(c *conn) error { _, err := c.Exec(ctx, "CANCEL QUERY IF EXISTS '"+id+"'"); return err })
+	if err != nil {
+		return fmt.Errorf("cancel query: %w", err)
+	}
+	return nil
+}
+
+// crdbAlgo turns CockroachDB's access methods into the names its CREATE INDEX takes.
+func crdbAlgo(am string) string {
+	switch am {
+	case "prefix":
+		return "btree"
+	case "inverted":
+		return "gin"
+	}
+	return am
+}
+
+// Tables are schema_locked by default from CockroachDB 25.1, and the lock can only be lifted in a statement of
+// its own outside any transaction. A structure change is therefore planned between an unlock and a lock
+// statement; Apply runs those two on their own around the transaction, and skips both when the table was not
+// locked to begin with, so the lock ends as it was.
+var crdbLockRe = regexp.MustCompile(`^ALTER TABLE (.+) SET \(schema_locked = (true|false)\)$`)
+
+func crdbLock(schema, name string, on bool) db.Statement {
+	return stmt(fmt.Sprintf("ALTER TABLE %s SET (schema_locked = %t)", qname(schema, name), on))
+}
+
+// crdbSplitLock cuts the unlock statements off the front of a batch and the lock statements off its end.
+// crdbPlanAlter writes them in pairs (unlock[i] and lock[i] name the same table, the lock under its final name);
+// crdbClone ends with a lock and has no unlock.
+func crdbSplitLock(stmts []db.Statement) (unlocks, locks []string, body, post []db.Statement) {
+	i, j := 0, len(stmts)
+	for j > i && strings.HasSuffix(stmts[j-1].Display, crdbAfterCommit) {
+		post, j = append([]db.Statement{stmts[j-1]}, post...), j-1
+	}
+	for i < j {
+		m := crdbLockRe.FindStringSubmatch(stmts[i].Text)
+		if m == nil || m[2] != "false" {
+			break
+		}
+		unlocks, i = append(unlocks, m[1]), i+1
+	}
+	for j > i {
+		m := crdbLockRe.FindStringSubmatch(stmts[j-1].Text)
+		if m == nil || m[2] != "true" {
+			break
+		}
+		locks, j = append([]string{stmts[j-1].Text}, locks...), j-1
+	}
+	return unlocks, locks, stmts[i:j], post
+}
+
+// crdbAfterCommit marks, in the preview, the statements a rebuild runs after its transaction: CockroachDB
+// creates triggers only in the declarative schema changer, which an explicit transaction never uses, and cannot
+// drop a table whose incoming foreign keys moved in the same transaction (the old copy, already emptied of
+// everything that pointed at it).
+const crdbAfterCommit = " -- runs after the commit (CockroachDB cannot do it inside the transaction)"
+
+// crdbPost runs the after-commit statements; one that fails is reported with its text so it can be run by hand.
+func (s *session) crdbPost(ctx context.Context, post []db.Statement) error {
+	for _, st := range post {
+		if err := s.crdbExec(ctx, st.Text); err != nil {
+			return fmt.Errorf("the change was committed, but this statement failed (run it again once the cause is fixed): %w\n%s", err, st.Text)
+		}
+	}
+	return nil
+}
+
+const crdbKeepDDL = "SET LOCAL autocommit_before_ddl = false"
+
+// isUnknownSetting: servers older than the setting have no autocommit before DDL either.
+func isUnknownSetting(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "42704"
+}
+
+func (s *session) crdbExec(ctx context.Context, sql string) error {
+	return s.use(ctx, func(c *conn) error { _, err := c.Exec(ctx, sql); return err })
+}
+
+// crdbApply runs a batch that carries schema_locked statements: each table that is locked is unlocked on its
+// own first, the body runs in one transaction, and exactly those tables are locked again afterwards, whether
+// the body worked or not, so a failed edit leaves them as it found them. Tables that were not locked are left
+// alone. A batch with only trailing locks (a new table) locks it when the server locks new tables by default.
+func (s *session) crdbApply(ctx context.Context, stmts []db.Statement) (bool, error) {
+	unlocks, locks, body, post := crdbSplitLock(stmts)
+	if len(locks) == 0 {
+		return false, nil
+	}
+	if len(unlocks) == 0 {
+		var on string
+		if err := s.use(ctx, func(c *conn) error { return c.QueryRow(ctx, "SHOW create_table_with_schema_locked").Scan(&on) }); err != nil {
+			on = "off" // versions without the setting have no schema_locked default
+		}
+		if err := s.applyBody(ctx, body); err != nil || on != "on" {
+			return true, err
+		}
+		for _, l := range locks {
+			if err := s.crdbExec(ctx, l); err != nil {
+				return true, fmt.Errorf("the table was created, but could not be locked: %w\nStatement: %s", err, l)
+			}
+		}
+		return true, nil
+	}
+	if len(locks) != len(unlocks) {
+		return true, errors.New("schema_locked statements do not pair up")
+	}
+	var was []int // indexes of the tables that were locked
+	for i, table := range unlocks {
+		var create string
+		if err := s.use(ctx, func(c *conn) error {
+			return c.QueryRow(ctx, "SELECT create_statement FROM [SHOW CREATE TABLE "+table+"]").Scan(&create)
+		}); err != nil {
+			return true, fmt.Errorf("read schema_locked of %s: %w", table, err)
+		}
+		if strings.Contains(create, "schema_locked = true") {
+			was = append(was, i)
+		}
+	}
+	lctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a cancelled request must not leave tables unlocked
+	defer cancel()
+	relock := func(stmts []string) error {
+		var first error
+		for _, i := range was {
+			if err := s.crdbExec(lctx, stmts[i]); err != nil && first == nil {
+				first = fmt.Errorf("%w\nStatement: %s", err, stmts[i])
+			}
+		}
+		return first
+	}
+	before := make([]string, len(unlocks)) // the lock statements under the names the tables have now
+	for i, table := range unlocks {
+		before[i] = "ALTER TABLE " + table + " SET (schema_locked = true)"
+	}
+	for k, i := range was {
+		if err := s.crdbExec(ctx, "ALTER TABLE "+unlocks[i]+" SET (schema_locked = false)"); err != nil {
+			was = was[:k]
+			relock(before)
+			return true, fmt.Errorf("unlock %s: %w", unlocks[i], err)
+		}
+	}
+	if err := s.applyBody(ctx, body); err != nil {
+		relock(before) // rolled back: the tables still have their old names
+		return true, err
+	}
+	perr := s.crdbPost(ctx, post)
+	if err := relock(locks); err != nil {
+		return true, fmt.Errorf("the change was committed, but a table could not be locked again: %w", err)
+	}
+	return true, perr
+}
+
+// crdbNeedsRebuild: CockroachDB cannot change a column type that rewrites data inside a transaction, and
+// has no way to move a column. Both are done by rebuilding the table.
+func crdbNeedsRebuild(o, n *db.TableDef) bool {
+	oldType := map[string]string{}
+	for _, c := range o.Columns {
+		oldType[c.Name] = c.Type
+	}
+	var kept []string
+	seenNew := false
+	for _, c := range n.Columns {
+		if c.OrigName == "" {
+			seenNew = true
+			continue
+		}
+		if seenNew { // a column added before an existing one: only a rebuild can place it there
+			return true
+		}
+		if !strings.EqualFold(strings.TrimSpace(c.Type), strings.TrimSpace(oldType[c.OrigName])) {
+			return true
+		}
+		kept = append(kept, c.OrigName)
+	}
+	in := map[string]bool{}
+	for _, k := range kept {
+		in[k] = true
+	}
+	var oldOrder []string
+	for _, c := range o.Columns {
+		if in[c.Name] {
+			oldOrder = append(oldOrder, c.Name)
+		}
+	}
+	return !same(oldOrder, kept)
+}
+
+func (s *session) crdbPlanAlter(o, n *db.TableDef, cons map[string]string, pk string) ([]db.Statement, error) {
+	var body []db.Statement
+	var err error
+	if crdbNeedsRebuild(o, n) {
+		body, err = s.crdbRebuild(o, n)
+	} else {
+		body, err = planAlter(o, n, cons, pk)
+	}
+	if err != nil || len(body) == 0 {
+		return body, err
+	}
+	var after []db.Statement // triggers: they run after the transaction and its locks
+	for len(body) > 0 && strings.HasSuffix(body[len(body)-1].Display, crdbAfterCommit) {
+		after, body = append([]db.Statement{body[len(body)-1]}, after...), body[:len(body)-1]
+	}
+	pre, post := []db.Statement{crdbLock(o.Schema, o.Name, false)}, []db.Statement{crdbLock(n.Schema, n.Name, true)}
+	for _, t := range crdbTouched(body, qname(o.Schema, o.Name)) { // tables whose foreign keys the rebuild re-creates
+		pre, post = append(pre, stmt("ALTER TABLE "+t+" SET (schema_locked = false)")), append(post, stmt("ALTER TABLE "+t+" SET (schema_locked = true)"))
+	}
+	return append(append(append(pre, body...), post...), after...), nil
+}
+
+var crdbAlterRe = regexp.MustCompile(`^ALTER TABLE (\S+) (?:DROP|ADD) CONSTRAINT `)
+
+// crdbTouched lists, once each, the other tables a batch alters.
+func crdbTouched(body []db.Statement, self string) []string {
+	var out []string
+	for _, st := range body {
+		if m := crdbAlterRe.FindStringSubmatch(st.Text); m != nil && m[1] != self && !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// crdbDeps is what a rebuild has to put back on the new table: everything that hangs off the old one.
+type crdbDeps struct {
+	views     [][2]string // kind keyword, CREATE statement
+	viewNames []string    // qualified, in drop order
+	inFKs     [][3]string // referencing table, constraint name, definition
+	triggers  []string
+	grants    [][2]string // grantee, privileges
+	comment   string
+	colNotes  map[string]string
+	ownedSeqs map[string]string // column -> sequence it owns (serial)
+}
+
+func (s *session) crdbDepsOf(ctx context.Context, t *db.TableDef) (*crdbDeps, error) {
+	d := &crdbDeps{colNotes: map[string]string{}, ownedSeqs: map[string]string{}}
+	rel := qname(t.Schema, t.Name)
+	q := func(sql string, scan func(pgx.Rows) error) error { return s.query(ctx, sql, []any{rel}, scan) }
+	err := q(`SELECT DISTINCT dn.nspname::text, dc.relname::text, dc.relkind::text FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid
+		JOIN pg_class dc ON dc.oid = r.ev_class JOIN pg_namespace dn ON dn.oid = dc.relnamespace
+		WHERE d.refobjid = $1::regclass AND dc.oid <> d.refobjid ORDER BY 1, 2`, func(r pgx.Rows) error {
+		var sc, name, kind string
+		if err := r.Scan(&sc, &name, &kind); err != nil {
+			return err
+		}
+		k := db.KindView
+		if kind == "m" {
+			k = db.KindMatView
+		}
+		d.viewNames = append(d.viewNames, string(k)+" "+qname(sc, name))
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("views on %s: %w", t.Name, err)
+	}
+	for _, v := range d.viewNames {
+		kind, qn, _ := strings.Cut(v, " ")
+		sc, name, _ := strings.Cut(qn, ".")
+		ref := db.ObjRef{Schema: strings.Trim(sc, `"`), Name: strings.Trim(name, `"`), Kind: db.Kind(kind)}
+		ddl, err := s.DDL(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		d.views = append(d.views, [2]string{map[string]string{"view": "VIEW", "matview": "MATERIALIZED VIEW"}[kind], ddl})
+	}
+	if err := q(`SELECT conrelid::regclass::text, conname::text, pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE confrelid = $1::regclass AND conrelid <> confrelid AND contype = 'f' ORDER BY 1, 2`, func(r pgx.Rows) error {
+		var f [3]string
+		err := r.Scan(&f[0], &f[1], &f[2])
+		d.inFKs = append(d.inFKs, f)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("foreign keys to %s: %w", t.Name, err)
+	}
+	if err := q(`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal ORDER BY tgname`, func(r pgx.Rows) error {
+		var def string
+		err := r.Scan(&def)
+		d.triggers = append(d.triggers, def)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("triggers of %s: %w", t.Name, err)
+	}
+	if err := s.query(ctx, `SELECT grantee::text, string_agg(privilege_type, ', ' ORDER BY privilege_type) FROM information_schema.role_table_grants
+		WHERE table_schema = $1 AND table_name = $2 AND grantee NOT IN ('admin', 'root') GROUP BY 1 ORDER BY 1`, []any{t.Schema, t.Name}, func(r pgx.Rows) error {
+		var g [2]string
+		err := r.Scan(&g[0], &g[1])
+		d.grants = append(d.grants, g)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("grants on %s: %w", t.Name, err)
+	}
+	if err := q(`SELECT coalesce(obj_description($1::regclass), '')`, func(r pgx.Rows) error { return r.Scan(&d.comment) }); err != nil {
+		return nil, err
+	}
+	if err := s.query(ctx, `SELECT a.attname::text, col_description(a.attrelid, a.attnum::int), coalesce(pg_get_serial_sequence($2::text, a.attname), '')
+		FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped`, []any{rel, rel}, func(r pgx.Rows) error {
+		var name, seq string
+		var note *string
+		if err := r.Scan(&name, &note, &seq); err != nil {
+			return err
+		}
+		if note != nil {
+			d.colNotes[name] = *note
+		}
+		if seq != "" {
+			d.ownedSeqs[name] = seq
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("columns of %s: %w", t.Name, err)
+	}
+	return d, nil
+}
+
+// crdbRebuild replaces the table with a new one in the wanted shape, inside the batch's transaction, the way
+// SSMS rebuilds a SQL Server table: views, incoming foreign keys and owned sequences are detached, the rows are
+// copied with a cast per column, the old table steps aside and the new one takes its name; then indexes,
+// triggers, grants, comments, foreign keys and views are put back and the old table is dropped. A rename is done last, as planAlter does,
+// so every recreated object can use the name it was written with.
+func (s *session) crdbRebuild(o, n *db.TableDef) ([]db.Statement, error) {
+	if len(n.Columns) == 0 {
+		return nil, errors.New("a table needs at least one column")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	d, err := s.crdbDepsOf(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	old := qname(o.Schema, o.Name)
+	tmpName := o.Name + "_webtuidb_rebuild"
+	tmp := qname(o.Schema, tmpName)
+	oldName := o.Name + "_webtuidb_old"
+	var out []db.Statement
+	add := func(sql string) { out = append(out, stmt(sql)) }
+	for i := len(d.viewNames) - 1; i >= 0; i-- {
+		kind, qn, _ := strings.Cut(d.viewNames[i], " ")
+		add("DROP " + map[string]string{"view": "VIEW", "matview": "MATERIALIZED VIEW"}[kind] + " " + qn)
+	}
+	for _, f := range d.inFKs { // renamed, not dropped: a name dropped in this transaction cannot be used again in it
+		add("ALTER TABLE " + f[0] + " RENAME CONSTRAINT " + ident(f[1]) + " TO " + ident(f[1]+"_webtuidb_old"))
+	}
+	for _, seq := range d.ownedSeqs {
+		add("ALTER SEQUENCE " + seq + " OWNED BY NONE")
+	}
+	var parts, into, from []string
+	for _, c := range n.Columns {
+		if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Type) == "" {
+			return nil, fmt.Errorf("column %q needs a name and a type", c.Name)
+		}
+		if c.OrigName == "" {
+			parts = append(parts, "  "+newColumnSQL(c))
+			continue
+		}
+		parts = append(parts, "  "+columnSQL(c))
+		if strings.HasPrefix(c.Extra, "GENERATED ALWAYS AS (") { // computed: the new table computes it again
+			continue
+		}
+		into = append(into, ident(c.Name))
+		from = append(from, "CAST("+ident(c.OrigName)+" AS "+c.Type+")")
+	}
+	if pk := pkOf(n); len(pk) > 0 {
+		parts = append(parts, "  CONSTRAINT "+ident(o.Name+"_pkey")+" PRIMARY KEY ("+quoteList(pk)+")")
+	}
+	for _, fk := range n.ForeignKeys {
+		parts = append(parts, "  "+fkSQL(fk))
+	}
+	add("CREATE TABLE " + tmp + " (\n" + strings.Join(parts, ",\n") + "\n) WITH (schema_locked = false)")
+	if len(into) > 0 {
+		add("INSERT INTO " + tmp + " (" + strings.Join(into, ", ") + ") OVERRIDING SYSTEM VALUE SELECT " + strings.Join(from, ", ") + " FROM " + old)
+	}
+	// the old table moves aside before the new one takes its name, and is dropped at the end: dropping it first
+	// and reusing its name in the same transaction leaves CockroachDB's DROP job running forever.
+	add("ALTER TABLE " + old + " RENAME TO " + ident(oldName))
+	add("ALTER TABLE " + tmp + " RENAME TO " + ident(o.Name))
+	at := &db.TableDef{Schema: o.Schema, Name: o.Name, Columns: n.Columns}
+	for _, ix := range n.Indexes {
+		if !ix.Primary {
+			add(indexSQL(at, crdbIndex(ix)))
+		}
+	}
+	for _, g := range d.grants {
+		add("GRANT " + g[1] + " ON TABLE " + old + " TO " + ident(g[0]))
+	}
+	if d.comment != "" {
+		add("COMMENT ON TABLE " + old + " IS " + lit(d.comment))
+	}
+	newName := map[string]string{}
+	for _, c := range n.Columns {
+		if c.OrigName != "" {
+			newName[c.OrigName] = c.Name
+		}
+	}
+	for col, note := range d.colNotes {
+		if nn, ok := newName[col]; ok {
+			add("COMMENT ON COLUMN " + old + "." + ident(nn) + " IS " + lit(note))
+		}
+	}
+	for col, seq := range d.ownedSeqs {
+		if nn, ok := newName[col]; ok {
+			add("ALTER SEQUENCE " + seq + " OWNED BY " + old + "." + ident(nn))
+		}
+	}
+	for _, f := range d.inFKs {
+		add("ALTER TABLE " + f[0] + " ADD CONSTRAINT " + ident(f[1]) + " " + f[2])
+		add("ALTER TABLE " + f[0] + " DROP CONSTRAINT " + ident(f[1]+"_webtuidb_old"))
+	}
+	for _, v := range d.views {
+		add(strings.TrimSuffix(strings.TrimSpace(v[1]), ";"))
+	}
+	dropOld := "DROP TABLE " + qname(o.Schema, oldName)
+	if len(d.inFKs) == 0 {
+		add(dropOld)
+	}
+	if n.Name != o.Name {
+		add("ALTER TABLE " + old + " RENAME TO " + ident(n.Name))
+	}
+	if len(d.inFKs) > 0 { // CockroachDB fails to drop a table whose foreign keys were moved in the same transaction
+		out = append(out, db.Statement{Text: dropOld, Display: dropOld + crdbAfterCommit})
+	}
+	for _, t := range d.triggers { // after the rename: written with the table's final name
+		if n.Name != o.Name {
+			t = crdbTrigOnRe.ReplaceAllString(t, " ON "+qname(n.Schema, n.Name)+" $1 ")
+		}
+		out = append(out, db.Statement{Text: t, Display: t + crdbAfterCommit})
+	}
+	return out, nil
+}
+
+var crdbTrigOnRe = regexp.MustCompile(` ON \S+ (FOR|REFERENCING|EXECUTE|WHEN) `)
+
+// crdbIndex makes an index read from the catalog creatable again: btree is CockroachDB's default.
+func crdbIndex(ix db.Index) db.Index {
+	if a := crdbAlgo(strings.ToLower(ix.Algorithm)); a == "btree" {
+		ix.Algorithm = ""
+	} else {
+		ix.Algorithm = a
+	}
+	return ix
+}
+
+// crdbSeqCols lists the columns of a table whose default draws from a sequence, with that sequence (identity
+// columns included). CockroachDB's pg_get_serial_sequence also answers for a sequence the column does not own,
+// such as the source's after CREATE TABLE ... LIKE.
+func (s *session) crdbSeqCols(ctx context.Context, qn string) ([][2]string, error) {
+	var out [][2]string
+	err := s.query(ctx, `SELECT a.attname::text, pg_get_serial_sequence($2::text, a.attname)
+		FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+		AND pg_get_serial_sequence($2::text, a.attname) IS NOT NULL ORDER BY a.attnum`, []any{qn, qn}, func(r pgx.Rows) error {
+		var c [2]string
+		err := r.Scan(&c[0], &c[1])
+		out = append(out, c)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sequences of %s: %w", qn, err)
+	}
+	return out, nil
+}
+
+// crdbTruncate: CockroachDB's TRUNCATE has no RESTART IDENTITY, so each sequence behind a column is restarted
+// in the same batch.
+func (s *session) crdbTruncate(ref db.ObjRef, qn string, opts map[string]string) ([]db.Statement, error) {
+	t := "TRUNCATE TABLE " + qn
+	if opt(opts, "cascade") {
+		t += " CASCADE"
+	}
+	out := []db.Statement{stmt(t)}
+	if !opt(opts, "restart_identity") {
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	seqs, err := s.crdbSeqCols(ctx, qname(ref.Schema, ref.Name))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range seqs {
+		out = append(out, stmt("ALTER SEQUENCE "+c[1]+" RESTART"))
+	}
+	if len(out) == 1 {
+		return out, nil
+	}
+	// TRUNCATE is a schema change: inside the batch's transaction it needs the table unlocked (see crdbApply)
+	return append(append([]db.Statement{crdbLock(ref.Schema, ref.Name, false)}, out...), crdbLock(ref.Schema, ref.Name, true)), nil
+}
+
+// crdbClone is LIKE ... INCLUDING ALL plus, for every column fed by a sequence, a sequence of the clone's own
+// (LIKE keeps the source's nextval default) moved past the copied rows. The DO block PostgreSQL uses for this
+// loops over a query, which CockroachDB's PL/pgSQL does not run.
+func (s *session) crdbClone(ref db.ObjRef, qn, newName string, withData bool) ([]db.Statement, error) {
+	nq := qname(ref.Schema, newName)
+	// created unlocked, so the defaults can be changed in the same transaction; locked after, like any new table
+	out := []db.Statement{stmt("CREATE TABLE " + nq + " (LIKE " + qn + " INCLUDING ALL) WITH (schema_locked = false)")}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	seqs, err := s.crdbSeqCols(ctx, qname(ref.Schema, ref.Name))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range seqs {
+		sq := qname(ref.Schema, newName+"_"+c[0]+"_seq")
+		out = append(out, stmt("CREATE SEQUENCE "+sq),
+			stmt("ALTER TABLE "+nq+" ALTER COLUMN "+ident(c[0])+" SET DEFAULT nextval("+lit(sq)+")"),
+			stmt("ALTER SEQUENCE "+sq+" OWNED BY "+nq+"."+ident(c[0])))
+	}
+	if withData {
+		out = append(out, stmt("INSERT INTO "+nq+" OVERRIDING SYSTEM VALUE SELECT * FROM "+qn))
+		for _, c := range seqs {
+			sq := qname(ref.Schema, newName+"_"+c[0]+"_seq")
+			out = append(out, stmt(fmt.Sprintf("SELECT setval(%s, coalesce(max(%s), 1), max(%s) IS NOT NULL) FROM %s", lit(sq), ident(c[0]), ident(c[0]), nq)))
+		}
+	}
+	return append(out, crdbLock(ref.Schema, newName, true)), nil
+}
+
+// crdbCreateDatabase: CockroachDB stores everything as UTF-8 and takes no TEMPLATE; ENCODING and the collation
+// are passed only when given, and the server refuses values it does not support.
+func crdbCreateDatabase(name string, opts map[string]string) db.Statement {
+	t := "CREATE DATABASE " + ident(name)
+	if enc := opts["encoding"]; enc != "" {
+		t += " ENCODING " + lit(enc)
+	}
+	if col := opts["collation"]; col != "" {
+		t += " LC_COLLATE " + lit(col) + " LC_CTYPE " + lit(col)
+	}
+	return stmt(t)
+}
+
+// crdbSession adds what only CockroachDB has to the shared session: SQL backup and restore.
+type crdbSession struct{ *session }
+
+var _ db.SQLBackup = crdbSession{}
+
+func (crdbSession) BackupLocationHint() string {
+	return "a location the cluster can reach: nodelocal://1/backups/name, userfile:///name, s3://bucket/path?AUTH=implicit, gs://..., azure://..."
+}
+
+func crdbLocation(loc string) (string, error) {
+	loc = strings.TrimSpace(loc)
+	if loc == "" || strings.ContainsAny(loc, "\x00\r\n") || !strings.Contains(loc, "://") {
+		return "", fmt.Errorf("backup location %q must be a URI the cluster can reach, such as nodelocal://1/backups/name or s3://bucket/path", loc)
+	}
+	return lit(loc), nil
+}
+
+// PlanBackup takes a full backup of one database into a new subdirectory of the collection at location.
+func (crdbSession) PlanBackup(database, location string) ([]db.Statement, error) {
+	l, err := crdbLocation(location)
+	if err != nil {
+		return nil, err
+	}
+	return []db.Statement{stmt("BACKUP DATABASE " + ident(database) + " INTO " + l)}, nil
+}
+
+// PlanRestore restores the latest backup in location. RESTORE refuses a database that exists, so a restore
+// over the current database goes into a new one first; only once it worked is the current copy renamed aside
+// (kept, never dropped) and the restored one given its name.
+func (s crdbSession) PlanRestore(database, location, into string) ([]db.Statement, error) {
+	l, err := crdbLocation(location)
+	if err != nil {
+		return nil, err
+	}
+	into = strings.TrimSpace(into)
+	if into != "" && into != database {
+		return []db.Statement{stmt("RESTORE DATABASE " + ident(database) + " FROM LATEST IN " + l + " WITH new_db_name = " + lit(into))}, nil
+	}
+	stamp := time.Now().Format("20060102_150405")
+	restored, aside := database+"_restored_"+stamp, database+"_before_restore_"+stamp
+	return []db.Statement{
+		stmt("RESTORE DATABASE " + ident(database) + " FROM LATEST IN " + l + " WITH new_db_name = " + lit(restored)),
+		stmt("ALTER DATABASE " + ident(database) + " RENAME TO " + ident(aside)),
+		stmt("ALTER DATABASE " + ident(restored) + " RENAME TO " + ident(database)),
+	}, nil
+}

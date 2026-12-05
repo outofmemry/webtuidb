@@ -46,7 +46,7 @@ pg_dump = "/opt/homebrew/opt/postgresql@16/bin/pg_dump"
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string, required | The name shown in the list and passed on the command line (`webtuidb "Acme prod"`). Must be unique in the file. |
-| `driver` | string, required | `postgres`, `mysql`, `mariadb`, `redshift`, `greenplum`, `vertica`, `singlestore`, `clickhouse`, `cassandra`, `dynamodb`, `redis`, `mongodb`. |
+| `driver` | string, required | `postgres`, `mysql`, `mariadb`, `redshift`, `greenplum`, `vertica`, `singlestore`, `cockroachdb`, `clickhouse`, `cassandra`, `dynamodb`, `redis`, `mongodb`. |
 | `host` | string | Server host name or IP. |
 | `port` | int | Server port; omitted or `0` = the driver's default (see below). |
 | `user` | string | Login name. |
@@ -85,6 +85,7 @@ The command is run directly, not through a shell, so a shared `connections.toml`
 | Driver | Default port | `database` means | Notes |
 |---|---|---|---|
 | `postgres` | 5432 | database name | `ssl_mode` accepts `disable`, `prefer`, `require`, `verify-ca`, `verify-full` (not `verify-identity`); empty = libpq's default `prefer`. Every `[connection.options]` entry is passed to the server as a connection parameter (`application_name`, `options`, …). |
+| `cockroachdb` | 26257 | database name | `ssl_mode` accepts `disable`, `prefer`, `require`, `verify-ca`, `verify-full` (not `verify-identity`); empty = libpq's default `prefer`. Every `[connection.options]` entry is passed to the server as a connection parameter (`application_name`, `options`, …). |
 | `redshift`, `greenplum`, `vertica` | 5439, 5432, 5433 | database name | Capability profiles of the PostgreSQL driver. |
 | `mysql`, `mariadb`, `singlestore` | 3306 | database name | `encoding` sets the client charset. |
 | `clickhouse` | 9000 | database name | native protocol port. |

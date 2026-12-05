@@ -34,7 +34,7 @@ type Options struct {
 	EmptyIsNull bool   // an empty cell (or JSON "") becomes NULL, the way the CSV export writes it
 	OnConflict  string // "" or "stop" (plain insert, first error stops); "update" and "replace" upsert (PostgreSQL, MySQL)
 	// Driver is the connection's driver name. Redshift, Greenplum and Vertica share the postgres dialect but have
-	// no ON CONFLICT, so an upsert is only offered for config.Postgres (and MySQL-family dialects); "" = unknown,
+	// no ON CONFLICT, so an upsert is only offered for config.Postgres and config.Cockroach (and MySQL-family dialects); "" = unknown,
 	// judged by the dialect alone.
 	Driver string
 	// NullAs is the cell text that becomes NULL, checked before EmptyIsNull; "" falls back to CSV.NullAs for csv.
@@ -367,8 +367,8 @@ func Run(ctx context.Context, sess db.Session, r io.Reader, o Options, progress 
 	}
 	dialect := sess.Caps().Dialect
 	o = defaults(o)
-	// ON CONFLICT is PostgreSQL's alone: Redshift, Greenplum and Vertica report the same dialect without it
-	pgConflict := dialect == "postgres" && (o.Driver == "" || o.Driver == config.Postgres)
+	// ON CONFLICT is PostgreSQL's and CockroachDB's: Redshift, Greenplum and Vertica report the same dialect without it
+	pgConflict := dialect == "postgres" && (o.Driver == "" || o.Driver == config.Postgres || o.Driver == config.Cockroach)
 	switch o.OnConflict {
 	case "", "stop":
 	case "update", "replace":

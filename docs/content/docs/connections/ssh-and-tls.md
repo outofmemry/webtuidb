@@ -102,7 +102,7 @@ The log lists the dial (`ssh: dial host:22 as me`), the bastion hop (`via bastio
 
 | Engine | Modes accepted | `prefer` |
 |---|---|---|
-| PostgreSQL, Redshift, Greenplum, Vertica | `disable`, `prefer`, `require`, `verify-ca`, `verify-full` (`verify-identity` is refused) | TLS if the server offers it, else plaintext |
+| PostgreSQL, CockroachDB, Redshift, Greenplum, Vertica | `disable`, `prefer`, `require`, `verify-ca`, `verify-full` (`verify-identity` is refused) | TLS if the server offers it, else plaintext |
 | MySQL, MariaDB, SingleStore | all | TLS without checks, falling back to plaintext |
 | Cassandra | all | encrypted, certificate not checked (no fallback) |
 | ClickHouse | all | **plaintext** |

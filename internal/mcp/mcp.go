@@ -654,7 +654,9 @@ func redact(sql string) string { return strLit.ReplaceAllString(sql, "'…'") }
 // keyword classifier calls read-only. A trailing identifier tail (dblink_exec, lo_put, ...) is part of the match,
 // and a call needs the "(" so a column that happens to be named copy is fine. The query_to_xml and cursor_to_xml
 // families run the SQL text they are given, which string concatenation can hide from this filter, so they are refused outright.
-var sideEffectRe = regexp.MustCompile(`(?i)\b(dblink\w*|lo_\w+|pg_terminate_backend|pg_cancel_backend|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_switch_wal|pg_create_restore_point|pg_reload_conf|pg_rotate_logfile|pg_advisory_\w+|query_to_xml\w*|cursor_to_xml\w*|setval|nextval|copy)\s*\(`)
+// CockroachDB's crdb_internal functions include ones that reset statistics, request bundles or force errors; the
+// postgres dialect covers it, and no PostgreSQL function lives in a schema of that name.
+var sideEffectRe = regexp.MustCompile(`(?i)\b(dblink\w*|lo_\w+|pg_terminate_backend|pg_cancel_backend|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_switch_wal|pg_create_restore_point|pg_reload_conf|pg_rotate_logfile|pg_advisory_\w+|query_to_xml\w*|cursor_to_xml\w*|setval|nextval|copy|crdb_internal\s*\.\s*\w+)\s*\(`)
 
 // sideEffectByDialect adds each dialect's own file, network and lock primitives. LOAD_FILE and INTO OUTFILE pass
 // START TRANSACTION READ ONLY; ClickHouse table functions read files and URLs.

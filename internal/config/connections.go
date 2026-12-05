@@ -46,12 +46,12 @@ const (
 	SingleStore = "singlestore"
 )
 
-// Cockroach, SQLite, DuckDB and D1 have no driver (their stubs are gone), so they are not in Drivers;
-// the constants stay because the UIs still name them.
-var Drivers = []string{Postgres, MySQL, MariaDB, Redshift, Greenplum, Vertica, SingleStore, ClickHouse, Cassandra, DynamoDB, Redis, Mongo}
+// SQLite, DuckDB and D1 have no driver yet, so they are not in Drivers; the constants stay because the UIs
+// still name them.
+var Drivers = []string{Postgres, MySQL, MariaDB, Redshift, Greenplum, Vertica, SingleStore, Cockroach, ClickHouse, Cassandra, DynamoDB, Redis, Mongo}
 
 // 0 means "no port": DynamoDB (AWS endpoint unless host is set).
-var defaultPorts = map[string]int{Postgres: 5432, MySQL: 3306, MariaDB: 3306, Redshift: 5439, Greenplum: 5432, Vertica: 5433, SingleStore: 3306, ClickHouse: 9000, Cassandra: 9042, Redis: 6379, Mongo: 27017}
+var defaultPorts = map[string]int{Postgres: 5432, MySQL: 3306, MariaDB: 3306, Redshift: 5439, Greenplum: 5432, Vertica: 5433, SingleStore: 3306, Cockroach: 26257, ClickHouse: 9000, Cassandra: 9042, Redis: 6379, Mongo: 27017}
 
 // FileBased engines open a local file named by Connection.Database; they have no host, login or SSH tunnel.
 func FileBased(driver string) bool { return driver == SQLite || driver == DuckDB }
@@ -410,6 +410,7 @@ func WriteFileAtomic(path string, data []byte) error {
 var urlSchemes = map[string]string{
 	"postgres": Postgres, "postgresql": Postgres, "mysql": MySQL, "mariadb": MariaDB,
 	"redshift": Redshift, "greenplum": Greenplum, "vertica": Vertica, "singlestore": SingleStore,
+	"cockroachdb": Cockroach, "cockroach": Cockroach,
 	"clickhouse": ClickHouse, "cassandra": Cassandra, "dynamodb": DynamoDB,
 	"redis": Redis, "rediss": Redis, "mongodb": Mongo,
 }

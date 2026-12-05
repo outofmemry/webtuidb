@@ -11,7 +11,7 @@ test:
 web-test:
 	cd web && npx tsc --noEmit -p . && node --test tests/*.test.mjs
 up:
-	docker compose up -d --wait postgres mysql clickhouse redis mongo mariadb cassandra dynamodb && docker compose run --rm redis-seed
+	docker compose up -d --wait postgres mysql clickhouse redis mongo mariadb cassandra dynamodb cockroach && docker compose run --rm redis-seed
 down:
 	docker compose down -v
 # Driver and end-to-end UI tests against the compose databases (needs `make up`).

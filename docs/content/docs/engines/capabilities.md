@@ -6,7 +6,7 @@ weight: 10
 
 webtuidb runs one engine for both front ends, so a feature works the same in the terminal and in the browser. What varies is the database. Each driver declares a set of capabilities, and both UIs use them to hide what an engine cannot do: a sidebar group, a structure tab, a menu entry. This page lists them side by side. The engine pages explain each entry in detail.
 
-Twelve drivers are compiled in. Eight talk to their own server. Four are *profiles*: the PostgreSQL or MySQL driver under another name, with some capabilities switched off (see [Profile drivers](../profiles/)).
+Thirteen drivers are compiled in. Eight talk to their own server. Five are *profiles*: the PostgreSQL or MySQL driver under another name. Four of them switch some capabilities off (see [Profile drivers](../profiles/)); CockroachDB keeps all of them (see [CockroachDB](../cockroachdb/)).
 
 ## Data and objects
 
@@ -32,18 +32,18 @@ Twelve drivers are compiled in. Eight talk to their own server. Four are *profil
 | Create / drop database | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ (keyspace) | – | – / FLUSHDB | ✓ / ✓ |
 | Rename database | ✓ | – | – | ✓ (Atomic only) | – | – | – | – |
 
-| Feature | Redshift | Greenplum | Vertica | SingleStore |
-|---|---|---|---|---|
-| Based on | PostgreSQL | PostgreSQL | PostgreSQL | MySQL |
-| Browse and edit rows | ✓ | ✓ | SQL editor only | ✓ |
-| Structure editor | ✓ | ✓ | create only | ✓ |
-| Index editor and Index tab | – | ✓ | – | ✓ |
-| Foreign key editor | ✓ | ✓ | – | – |
-| Triggers | – | ✓ | – | – |
-| Views / materialized views | ✓ / – | ✓ / ✓ | – / – | ✓ / – |
-| Functions, procedures | ✓ | ✓ | – | ✓ |
-| Sequences, types | ✓ | ✓ | – | – |
-| Schemas | ✓ | ✓ | – | – |
+| Feature | Redshift | Greenplum | Vertica | SingleStore | CockroachDB |
+|---|---|---|---|---|---|
+| Based on | PostgreSQL | PostgreSQL | PostgreSQL | MySQL | PostgreSQL |
+| Browse and edit rows | ✓ | ✓ | SQL editor only | ✓ | ✓ |
+| Structure editor | ✓ | ✓ | create only | ✓ | ✓ (reorder too, by rebuilding the table) |
+| Index editor and Index tab | – | ✓ | – | ✓ | ✓ |
+| Foreign key editor | ✓ | ✓ | – | – | ✓ |
+| Triggers | – | ✓ | – | – | ✓ (created after the commit) |
+| Views / materialized views | ✓ / – | ✓ / ✓ | – / – | ✓ / – | ✓ / ✓ |
+| Functions, procedures | ✓ | ✓ | – | ✓ | ✓ |
+| Sequences, types | ✓ | ✓ | – | – | ✓ |
+| Schemas | ✓ | ✓ | – | – | ✓ |
 
 ## Tools
 
@@ -60,13 +60,13 @@ Twelve drivers are compiled in. Eight talk to their own server. Four are *profil
 | ER diagram ({{< key "C-d d" >}}) | ✓ with FK lines | ✓ with FK lines | ✓ with FK lines | tables only | tables only | tables only | every key as a table | collections only |
 | Schema diff | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – |
 
-| Feature | Redshift | Greenplum | Vertica | SingleStore |
-|---|---|---|---|---|
-| Process list | – | ✓ | – | ✓ |
-| User management | ✓ | ✓ | – | ✓ |
-| Backup / restore | – | – | – | – |
-| Explain | text plan | JSON plan tree | text plan | text plan |
-| Import on conflict update | – | – | – | ✓ |
+| Feature | Redshift | Greenplum | Vertica | SingleStore | CockroachDB |
+|---|---|---|---|---|---|
+| Process list | – | ✓ | – | ✓ | ✓ (`SHOW CLUSTER QUERIES`) |
+| User management | ✓ | ✓ | – | ✓ | ✓ (no column grants) |
+| Backup / restore | – | – | – | – | server `BACKUP` / `RESTORE` |
+| Explain | text plan | JSON plan tree | text plan | text plan | plan tree |
+| Import on conflict update | – | – | – | ✓ | ✓ |
 
 ## Safety and transport
 

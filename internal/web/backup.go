@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
 	"webtuidb/internal/backup"
 	"webtuidb/internal/config"
 	"webtuidb/internal/db"
@@ -43,6 +45,10 @@ func (s *Server) restore(ss *session, r *http.Request) (any, error) {
 func (s *Server) backupOptions(ss *session, r *http.Request) (any, error) {
 	q := r.URL.Query()
 	restore, file, format := q.Get("restore") == "1", q.Get("file"), q.Get("format") // file and format are optional: without them a Postgres restore gets the union
+	// the dialog asks for a location on the server instead of a file
+	if sb, ok := ss.o.Sess.(db.SQLBackup); ok {
+		return map[string]any{"options": []backup.Option{}, "extra": []string{}, "server": map[string]string{"hint": sb.BackupLocationHint()}}, nil
+	}
 	return map[string]any{"options": nonNil(backup.CommonOptionsForFormat(ss.conn.Driver, restore, file, format)), "extra": nonNil(backup.AllowedExtraFor(ss.conn.Driver, restore, file, format))}, nil
 }
 
@@ -78,6 +84,9 @@ func (s *Server) backupRestore(ss *session, r *http.Request, restore bool) (any,
 	var req backupReq
 	if err := decode(r, &req); err != nil {
 		return nil, err
+	}
+	if sb, ok := ss.o.Sess.(db.SQLBackup); ok {
+		return s.sqlBackup(ss, sb, req, restore)
 	}
 	if req.File == "" && req.Filename != "" && !restore {
 		dbn := req.Database
@@ -213,4 +222,98 @@ func checkTools(c, old config.Connection) error {
 		}
 	}
 	return nil
+}
+
+// sqlBackup is backupRestore for an engine whose server runs the backup (db.SQLBackup): File is a location on
+// the server's side, the statements are gated like a destructive statement and run one by one as a job.
+func (s *Server) sqlBackup(ss *session, sb db.SQLBackup, req backupReq, restore bool) (any, error) {
+	if ss.conn.ReadOnly {
+		return nil, bad("this connection is read only; backup and restore are refused")
+	}
+	dbn := req.Database
+	if dbn == "" {
+		dbn = ss.o.Sess.CurrentDatabase()
+	}
+	var stmts []db.Statement
+	var err error
+	if restore {
+		stmts, err = sb.PlanRestore(dbn, req.File, req.NewDatabase)
+	} else {
+		stmts, err = sb.PlanBackup(dbn, req.File)
+	}
+	if err != nil {
+		return nil, bad("%v", err)
+	}
+	shown := make([]string, len(stmts))
+	for i, st := range stmts {
+		shown[i] = st.Shown()
+	}
+	info := map[string]any{"display": strings.Join(shown, ";\n") + ";", "tool": backup.Tool{Found: true}, "server": true}
+	if !req.Run {
+		info["gate"] = ss.gate(stmts)
+		info["levelLabel"] = ss.lvl().Label()
+		return info, nil
+	}
+	if err := ss.check(ss.gate(stmts), req.Confirmed, req.Password); err != nil {
+		return nil, err
+	}
+	if st := s.o.State; st != nil {
+		pre := map[bool]string{false: "backup.", true: "restore."}[restore]
+		st.SetBackupOptions(ss.conn.Name, map[string]string{pre + "location": strings.TrimSpace(req.File)})
+	}
+	if err := ss.jobSlot(); err != nil {
+		return nil, err
+	}
+	verb := map[bool]string{false: "Backup ", true: "Restore "}[restore]
+	j := &job{kind: strings.ToLower(strings.TrimSpace(verb)), title: verb + dbn}
+	info["job"] = ss.startJob(j, func(ctx context.Context) error {
+		add := func(line string) {
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			if len(j.lines) < 5000 {
+				j.lines = append(j.lines, line)
+			}
+		}
+		for _, st := range stmts {
+			add("> " + st.Shown())
+			start := time.Now()
+			res, err := ss.o.Sess.Exec(ctx, st.Text, 0)
+			if err != nil {
+				return err
+			}
+			ss.record(st.Shown(), "backup", time.Since(start), "")
+			for _, l := range resultText(res) {
+				add(l)
+			}
+		}
+		ss.clearColCache()
+		return nil
+	})
+	return info, nil
+}
+
+// resultText is a statement's result as lines: a tab-separated header and rows, or the server's message.
+func resultText(res *db.Result) []string {
+	if res == nil {
+		return nil
+	}
+	if !res.HasRows {
+		if res.Message == "" {
+			return nil
+		}
+		return strings.Split(res.Message, "\n")
+	}
+	names := make([]string, len(res.Columns))
+	for i, c := range res.Columns {
+		names[i] = c.Name
+	}
+	out := []string{strings.Join(names, "\t")}
+	for _, r := range res.Rows {
+		cells := make([]string, len(r))
+		for i, v := range r {
+			cells[i] = db.FormatValue(v)
+		}
+		out = append(out, strings.Join(cells, "\t"))
+	}
+	return out
 }

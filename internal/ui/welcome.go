@@ -33,6 +33,7 @@ var engineName = map[string]string{
 	config.Postgres: "Postgres", config.MySQL: "MySQL", config.MariaDB: "MariaDB", config.ClickHouse: "ClickHouse", config.Cassandra: "Cassandra",
 	config.DynamoDB: "DynamoDB", config.Redis: "Redis", config.Mongo: "MongoDB",
 	config.Redshift: "Redshift", config.Greenplum: "Greenplum", config.Vertica: "Vertica", config.SingleStore: "SingleStore",
+	config.Cockroach: "CockroachDB",
 }
 
 var engineArt = map[string][]string{
