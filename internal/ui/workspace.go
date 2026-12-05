@@ -68,6 +68,9 @@ type Workspace struct {
 	closed       bool
 	applying     bool               // statements are being sent: edits and a second commit are refused meanwhile
 	jobCancel    context.CancelFunc // the running export / import / search, nil when none
+	jobSeq       int                // bumped per job: a cancelled job's late callback must not clear its successor's jobCancel
+	switching    bool               // a database switch is in flight: tab input is refused, the tabs are about to close
+	reconnCancel context.CancelFunc // the running reconnect attempt, nil when none
 	jobs         []*jobEntry        // the jobs centre: running and finished jobs until dismissed (jobs.go)
 	jobFile      string             // the file the next job writes, for "Open folder"
 	lastImport   map[string]string  // the import dialog's last answers: reopening after a failure keeps them
@@ -184,6 +187,13 @@ func (w *Workspace) close() {
 	if !w.closed {
 		w.closed = true
 		w.saveTabs()
+		if w.jobCancel != nil { // the job's session closes below: stop it instead of letting it write on
+			w.jobCancel()
+			w.jobCancel = nil
+		}
+		if w.reconnCancel != nil {
+			w.reconnCancel()
+		}
 		for i := len(w.tabs) - 1; i >= 0; i-- {
 			w.closeTab(i) // cancels running statements
 		}
@@ -192,7 +202,18 @@ func (w *Workspace) close() {
 	}
 }
 
-func (w *Workspace) resize(W, H int) { w.W, w.H = W, H }
+func (w *Workspace) resize(W, H int) {
+	w.W, w.H = W, H
+	// too narrow for the side panes: layoutOf drops them, so the keys must not stay on an invisible pane
+	if sbW, detW, _, _, _ := w.layout(W, H); w.tab() != nil {
+		if sbW == 0 && w.focusSB {
+			w.focusSB = false
+		}
+		if detW == 0 {
+			w.focusDetail = false
+		}
+	}
+}
 
 func (w *Workspace) tab() tabber {
 	if w.cur >= 0 && w.cur < len(w.tabs) {
@@ -258,7 +279,7 @@ func (w *Workspace) handle(m wsMsg) tea.Cmd {
 		}
 		return nil // from before a database switch / reconnect: not this session's data
 	}
-	if cm, ok := m.msg.(colsMetaMsg); ok && cm.err == nil && cm.cols != nil {
+	if cm, ok := m.msg.(colsMetaMsg); ok && cm.err == nil && cm.cols != nil && m.tab < 0 { // a table tab caches its own, after its seq check
 		w.meta[cm.ref] = cm.cols
 	}
 	if m.tab < 0 {
@@ -570,7 +591,7 @@ func (w *Workspace) input(msg tea.Msg) tea.Cmd {
 	if w.focusSB || w.tab() == nil {
 		return w.sb.input(msg)
 	}
-	if w.applying {
+	if w.applying || w.switching {
 		return nil
 	}
 	if d, ok := w.tab().(detailer); ok && w.focusDetail && w.showDetail {
@@ -599,12 +620,15 @@ func (w *Workspace) busy() bool {
 			return true
 		}
 	}
-	return w.jobCancel != nil
+	return w.jobCancel != nil || w.reconnCancel != nil
 }
 
 func (w *Workspace) action(name string) tea.Cmd {
 	if w.applying && mutating[name] {
 		return w.a.say("a change is still being sent; wait for it to finish")
+	}
+	if w.switching && mutating[name] {
+		return w.a.say("the database is being switched; wait for it to finish")
 	}
 	if name == "cancel_queries" {
 		name = "cancel_query"
@@ -616,7 +640,12 @@ func (w *Workspace) action(name string) tea.Cmd {
 		var cmds []tea.Cmd
 		if w.jobCancel != nil {
 			w.jobCancel()
+			w.jobCancel = nil // a new job may start now; the old one's late callback leaves this alone (jobSeq)
 			cmds = append(cmds, w.a.say("cancelled"))
+		}
+		if w.reconnCancel != nil {
+			w.reconnCancel()
+			cmds = append(cmds, w.a.say("reconnect cancelled"))
 		}
 		for _, t := range w.tabs {
 			if c, ok := t.(interface{ CancelWork() tea.Cmd }); ok {
@@ -663,8 +692,8 @@ func (w *Workspace) action(name string) tea.Cmd {
 	case "new_query_tab":
 		return w.newQueryTab("")
 	case "new_tab":
-		if w.a.d.Cfg.General.NewTabOpens == "empty" {
-			w.focusSB = true
+		if w.a.d.Cfg.General.NewTabOpens == "empty" { // as on the web: the sidebar's search opens
+			w.showSB, w.focusSB, w.sb.searching = true, true, true
 			return nil
 		}
 		return w.newQueryTab("")
@@ -824,11 +853,16 @@ func (w *Workspace) reconnect() tea.Cmd {
 	c.Database = w.sess.CurrentDatabase() // come back to the database that is open now, not the configured one
 	idx := w.a.active
 	w.a.push(&confirmDlg{title: "Reconnect " + c.Name + "?", lines: []string{"The connection is reopened; tabs stay, unsent edits are kept."}, yes: "Reconnect", onYes: func() tea.Cmd {
-		connect := w.a.d.Connect
-		return func() tea.Msg {
-			o, err := connect(context.Background(), c)
-			return reconnectedMsg{ws: w.id, idx: idx, o: o, err: err}
+		if w.reconnCancel != nil {
+			return w.a.say("already reconnecting (cancel_queries stops it)")
 		}
+		connect := w.a.d.Connect
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		w.reconnCancel = cancel
+		return tea.Batch(w.a.say("reconnecting to %s…", c.Name), func() tea.Msg {
+			o, err := connect(ctx, c)
+			return reconnectedMsg{ws: w.id, idx: idx, o: o, err: err}
+		})
 	}})
 	return nil
 }
@@ -840,7 +874,11 @@ type reconnectedMsg struct {
 }
 
 func (w *Workspace) disconnect() tea.Cmd {
-	w.a.push(&confirmDlg{title: "Disconnect " + w.conn.Name + "?", lines: []string{"All of its tabs are closed."}, yes: "Disconnect", danger: w.dirty(), onYes: func() tea.Cmd {
+	lines := []string{"All of its tabs are closed."}
+	if w.jobCancel != nil {
+		lines = append(lines, "A background job (export, import, search or backup) is still running: it is stopped.")
+	}
+	w.a.push(&confirmDlg{title: "Disconnect " + w.conn.Name + "?", lines: lines, yes: "Disconnect", danger: w.dirty() || w.jobCancel != nil, onYes: func() tea.Cmd {
 		w.close()
 		for i, x := range w.a.wss {
 			if x == w {
@@ -875,6 +913,9 @@ func (w *Workspace) pickSafeMode() tea.Cmd {
 			if w.a.d.Conns[i].Name == w.conn.Name {
 				w.a.d.Conns[i].SafeMode = string(l)
 				w.conn.SafeMode = string(l)
+				if w.conn.Source != "" { // [[source]] files are read-only: say so instead of claiming it was saved
+					return w.a.say("safe mode: %s for this session only (%s comes from %s; set safe_mode there to keep it)", l.Label(), w.conn.Name, w.conn.Source)
+				}
 				if err := w.a.saveConns(); err != nil {
 					return w.a.fail(err)
 				}
@@ -935,6 +976,7 @@ func (w *Workspace) openDatabase(name string) tea.Cmd {
 }
 
 func (w *Workspace) switchDatabase(name string) tea.Cmd {
+	w.switching = true // until dbSwitchedMsg: anything typed into a tab now would be closed with it
 	return w.async(-1, func(ctx context.Context, sess db.Session) tea.Msg {
 		return dbSwitchedMsg{name: name, err: sess.UseDatabase(ctx, name)}
 	})
@@ -948,15 +990,24 @@ type dbSwitchedMsg struct {
 // useSchema shows name in the sidebar and makes it the session's current schema (db.SchemaSetter), so the SQL
 // editor, search in database, completion and the schema diff work in the schema on screen.
 func (w *Workspace) useSchema(name string) tea.Cmd {
-	if set, ok := w.sess.(db.SchemaSetter); ok && name != w.sess.CurrentSchema() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := set.SetSchema(ctx, name); err != nil {
-			return w.a.fail(err)
-		}
+	if _, ok := w.sess.(db.SchemaSetter); ok && name != w.sess.CurrentSchema() {
+		return w.async(-1, func(ctx context.Context, sess db.Session) tea.Msg { // off the UI loop: a slow server must not freeze the app
+			set, _ := sess.(db.SchemaSetter)
+			if set == nil {
+				return schemaSetMsg{name: name}
+			}
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return schemaSetMsg{name: name, err: set.SetSchema(ctx, name)}
+		})
 	}
 	w.sb.schema, w.sb.sel, w.sb.top = name, 0, 0
 	return w.sb.load()
+}
+
+type schemaSetMsg struct {
+	name string
+	err  error
 }
 
 // ---- Open Anything ----------------------------------------------------------------------
@@ -1132,14 +1183,47 @@ func (w *Workspace) crumbs(th Theme) (left, right []string) {
 
 // layout is the pane geometry of a W x H body: sidebar, detail and console sizes and the main pane.
 func layoutOf(showSB, showDetail, showConsole bool, W, H int) (sbW, detW, conH, mainW, mainH int) {
+	return layoutSized(showSB, showDetail, showConsole, W, H, nil)
+}
+
+// layout is the pane layout of this workspace: the default sizes, or the ones dragged with the mouse.
+func (w *Workspace) layout(W, H int) (sbW, detW, conH, mainW, mainH int) {
+	return layoutSized(w.showSB, w.showDetail, w.showConsole, W, H, w.a.panes)
+}
+
+const (
+	minPaneW = 16 // a dragged side pane stays at least this wide
+	minMainW = 40 // and never squeezes the main pane narrower than this: the side panes give way first
+)
+
+// layoutSized is layoutOf with sizes the user dragged (sidebar and detail in columns, console in rows; 0 or
+// missing = the default share of the window).
+func layoutSized(showSB, showDetail, showConsole bool, W, H int, size map[string]int) (sbW, detW, conH, mainW, mainH int) {
 	if showSB {
 		sbW = clamp(W/4, 24, 40)
+		if n := size["sidebar"]; n > 0 {
+			sbW = max(n, minPaneW)
+		}
 	}
 	if showDetail {
 		detW = clamp(W/4, 30, 46)
+		if n := size["detail"]; n > 0 {
+			detW = max(n, minPaneW)
+		}
 	}
 	if showConsole && H >= 14 { // a console needs room for the main pane too
 		conH = clamp(H/4, 5, 12)
+		if n := size["console"]; n > 0 {
+			conH = clamp(n, 4, H-8)
+		}
+	}
+	for _, p := range []struct {
+		key string
+		w   *int
+	}{{"detail", &detW}, {"sidebar", &sbW}} { // a narrower window takes the room back from a dragged pane
+		if short := minMainW - (W - sbW - detW - boolInt(sbW > 0) - boolInt(detW > 0)); short > 0 && size[p.key] > 0 && *p.w > 0 {
+			*p.w = max(*p.w-short, minPaneW)
+		}
 	}
 	mainH = H - conH
 	mainW = W - sbW - detW
@@ -1157,7 +1241,7 @@ func layoutOf(showSB, showDetail, showConsole bool, W, H int) (sbW, detW, conH, 
 
 func (w *Workspace) view(th Theme, W, H int) string {
 	w.focusHint = ""
-	sbW, detW, conH, mainW, mainH := layoutOf(w.showSB, w.showDetail, w.showConsole, W, H)
+	sbW, detW, conH, mainW, mainH := w.layout(W, H)
 	var cols []string
 	if sbW > 0 {
 		cols = append(cols, w.frame(th, w.sb.title(th, sbW-6, w.focusSB), w.sb.hint(th), w.sb.view(th, sbW-4, mainH-2, w.focusSB), sbW, mainH, w.focusSB), " ")

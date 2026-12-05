@@ -7,6 +7,7 @@ import { ApiError, api, download, saveBlob, type JobRow, type MenuItem } from '.
 import { desktopNotify } from '../../utils/theme'
 import { whyNot } from '../../utils/menus'
 import { Icon } from '../shell/Icon'
+import { Splitter } from '../shell/Splitter'
 
 // which entries show for a job; unknown actions are hidden rather than guessed at
 export const jobShows = (action: string, j: { done: boolean; file?: string; err?: string }) => (action === 'cancel' ? !j.done : action === 'download' ? j.done && !!j.file && !j.err : action === 'close' ? j.done : false)
@@ -37,13 +38,15 @@ export function JobsDrawer({ sid, jobs, items, notify, onClose, refetch }: { sid
   const dismiss = (j: JobRow) => api('DELETE', `/sessions/${sid}/jobs/${j.id}`).then(refetch, fail('Could not dismiss'))
   const get = async (j: JobRow) => { try { const f = await download(`/sessions/${sid}/jobs/${j.id}/file`); saveBlob(f.blob, f.name || j.file) } catch (e) { fail('Could not download')(e) } }
   // the buttons come from meta.menus.jobs (labels and order); entries only the terminal can do are greyed with the reason
-  const menu = (items?.length ? items : [{ label: 'Stop', action: 'cancel' }, { label: 'Download', action: 'download', ui: 'web' }, { label: 'Dismiss', action: 'close' }])
+  const given: MenuItem[] = items?.length ? items.filter((it) => ['cancel', 'download', 'close'].includes(it.action)) : [{ label: 'Stop', action: 'cancel' }, { label: 'Download', action: 'download', ui: 'web' }]
+  const menu = given.some((it) => it.action === 'close') ? given : [...given, { label: 'Dismiss', action: 'close' }] // a finished job can always be dismissed
   const show = (it: MenuItem, j: JobRow) => jobShows(it.action, j)
   // an action this drawer does not know does nothing (the menu is server-driven metadata)
   const run = (it: MenuItem, j: JobRow) => (it.action === 'cancel' ? stop(j) : it.action === 'download' ? get(j) : it.action === 'close' ? dismiss(j) : notify(`Unknown job action "${it.action}"`))
   return (
-    <div className="w-[340px] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full" role="region" aria-label="Jobs" data-ctx="jobs">
-      <div className="toolbar"><strong className="flex-1 min-w-0 font-medium">Jobs</strong>
+    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full" role="region" aria-label="Jobs" data-ctx="jobs">
+      <Splitter pane="dr" edge="left" label="Resize the side panel" />
+      <div className="toolbar"><strong className="flex-1 min-w-[7em] truncate font-medium">Jobs</strong>
         <button className="btn-ghost" disabled={!jobs.some((j) => j.done)} onClick={() => Promise.all(jobs.filter((j) => j.done).map((j) => api('DELETE', `/sessions/${sid}/jobs/${j.id}`).catch(() => {}))).then(refetch)}>Dismiss finished</button>
         <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <div className="overflow-auto flex-1">

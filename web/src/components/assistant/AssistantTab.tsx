@@ -53,7 +53,7 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
   const open = async (id: string) => {
     try {
       const c = await api<Chat>('GET', `${chatBase}/${encodeURIComponent(id)}`)
-      ctrl.current?.abort(); ctrl.current = null; setMsgs((c.Messages ?? []).map((m) => ({ role: m.Role === 'user' ? 'user' : 'assistant', content: m.Content }))); setChatId(c.ID); setHist(false); setErr('')
+      ctrl.current?.abort(); ctrl.current = null; setMsgs((c.Messages ?? []).map((m) => ({ role: m.Role === 'user' ? 'user' : 'assistant', content: m.Content, blocks: m.blocks }))); setChatId(c.ID); setHist(false); setErr('')
     } catch (e) { setErr(msg(e)) }
   }
   // the keymap's assistant_* actions, answered only by the tab that is on screen
@@ -154,7 +154,14 @@ function ChatHistory({ base, current, onOpen, onClose, onDeleted }: { base: stri
     try { await api('DELETE', `${base}/${encodeURIComponent(c.ID)}`); setList((l) => l && l.filter((x) => x.ID !== c.ID)); onDeleted(c.ID) } catch (e) { setErr(msg(e)) }
   }
   return (
-    <aside className="absolute right-0 top-0 bottom-0 w-[min(360px,100%)] z-20 bg-panel border-l border-rule flex flex-col motion-safe:animate-pop" role="dialog" aria-label="Chat history" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+    <aside className="absolute right-0 top-0 bottom-0 w-[min(360px,100%)] z-20 bg-panel border-l border-rule flex flex-col motion-safe:animate-pop" role="dialog" aria-modal="true" aria-label="Chat history" onKeyDown={(e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+      else if (e.key === 'Tab') { // keep Tab inside the drawer: the chat behind it is covered
+        const l = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')], at = document.activeElement
+        if (!l.length) return
+        if (e.shiftKey && at === l[0]) { e.preventDefault(); l[l.length - 1].focus() } else if (!e.shiftKey && at === l[l.length - 1]) { e.preventDefault(); l[0].focus() }
+      }
+    }}>
       <h2 className="m-0 px-2.5 pt-2.5 text-[14px] font-medium">Chat history</h2>
       <div className="flex items-center gap-2 p-2.5 border-b border-rule">
         <input autoFocus className="flex-1 min-w-0" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />

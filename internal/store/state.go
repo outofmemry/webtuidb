@@ -47,6 +47,8 @@ type stateFile struct {
 	LastConnected map[string]time.Time `json:"last_connected,omitempty"`
 	// DiagramColors is conn -> "schema.table" -> colour override in the terminal ER diagram.
 	DiagramColors map[string]map[string]string `json:"diagram_colors,omitempty"`
+	// PaneSizes are the terminal panes the user dragged to a size: sidebar and detail in columns, console in rows.
+	PaneSizes map[string]int `json:"pane_sizes,omitempty"`
 }
 
 // OpenTab is one tab to restore: Kind "sql" (Text is the editor content) or "table" (Name is the object).
@@ -104,8 +106,10 @@ func (s *State) do(f func(*stateFile)) error {
 		var cur stateFile
 		if json.Unmarshal(b, &cur) == nil {
 			s.d = cur
-			_ = json.Unmarshal(b, &raw)
 		}
+		_ = json.Unmarshal(b, &raw) // also when a known key changed shape in another version: the other keys still survive
+	} else if !errors.Is(err, os.ErrNotExist) { // unreadable right now: writing would drop everything this build does not know
+		return err
 	}
 	f(&s.d)
 	b, err := json.Marshal(s.d)
@@ -421,5 +425,26 @@ func (s *State) SetDiagramColors(conn string, colors map[string]string) error {
 			d.DiagramColors = map[string]map[string]string{}
 		}
 		d.DiagramColors[conn] = colors
+	})
+}
+
+// PaneSizes returns the dragged terminal pane sizes (sidebar, detail, console); a missing one has its default size.
+func (s *State) PaneSizes() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]int, len(s.d.PaneSizes))
+	for k, v := range s.d.PaneSizes {
+		out[k] = v
+	}
+	return out
+}
+
+// SetPaneSizes replaces the dragged pane sizes; an empty map puts every pane back to its default size.
+func (s *State) SetPaneSizes(sizes map[string]int) error {
+	return s.do(func(d *stateFile) {
+		d.PaneSizes = make(map[string]int, len(sizes))
+		for k, v := range sizes {
+			d.PaneSizes[k] = v
+		}
 	})
 }

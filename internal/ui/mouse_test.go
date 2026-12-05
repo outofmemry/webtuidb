@@ -107,3 +107,25 @@ func TestM5MouseClickSelects(t *testing.T) {
 		t.Fatalf("sidebar selection %+v focus %v", r, w.focusSB)
 	}
 }
+
+// Dragging the sidebar's edge resizes it; a narrower window takes the room back so the main pane keeps minMainW.
+func TestPaneDragResizesSidebar(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connect()
+	w := h.a.ws()
+	W, H := h.a.w, h.a.bodyH()
+	sbW, _, _, _, _ := w.layout(W, H)
+	h.a.Update(tea.MouseClickMsg{X: sbW - 1, Y: 5, Button: tea.MouseLeft})
+	h.a.Update(tea.MouseMotionMsg{X: sbW + 9, Y: 5, Button: tea.MouseLeft})
+	h.a.Update(tea.MouseReleaseMsg{X: sbW + 9, Y: 5, Button: tea.MouseLeft})
+	if got, _, _, _, _ := w.layout(W, H); got != sbW+10 {
+		t.Fatalf("sidebar is %d wide after dragging 10 columns from %d", got, sbW)
+	}
+	if h.a.panes["sidebar"] != sbW+10 {
+		t.Fatalf("pane sizes %v", h.a.panes)
+	}
+	h.a.panes["sidebar"] = 500 // far wider than the window
+	if _, _, _, mainW, _ := w.layout(W, H); mainW < minMainW {
+		t.Fatalf("main pane squeezed to %d columns", mainW)
+	}
+}

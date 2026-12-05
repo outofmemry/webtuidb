@@ -29,6 +29,7 @@ import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu
 import { cfg } from '../../utils/config'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
+import { Splitter } from '../shell/Splitter'
 import { JsonView } from './JsonView'
 
 type Edits = Record<string, Record<string, Val>>
@@ -182,7 +183,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res])
   const rowIdx = (k: string) => keyed.byKey.get(k) ?? -1
   const openCell = (t: CellTarget) => { // a table without a primary key opens read only: say why, once
-    if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify('This table has no primary key, so rows cannot be edited here.') }
+    if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
     setCell(t)
   }
   // a reload that changed the data under the pending changes: keep what still points at a row with the same key, drop the rest
@@ -305,6 +306,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const total = countQ.data
   const from = res && res.cells.length ? offset + 1 : 0
   const to = offset + (res?.cells.length ?? 0)
+  // a full page has a next one, unless the exact count says it ended here (the TUI's hasNextPage)
+  const hasNext = !!res && res.cells.length >= page && !(total?.exact && to >= total.n)
   const ops = meta.operators[info.caps.Dialect] ?? meta.operators.postgres
 
   // prefix-key actions, answered only while this tab is the visible one
@@ -383,7 +386,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const clipRows = async () => { // clipboard text -> rows of cells, split on tabs only
     try {
-      const t = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n').replace(/\n$/, '')
+      const t = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n').replace(/\n+$/, '') // every trailing blank line, or each becomes an empty row
       if (!t) return []
       // tab separated only (what Copy rows produces and spreadsheets paste): a comma in a name must not split it
       return t.split('\n').map((l) => l.split('\t').map((v) => (v === 'NULL' ? null : v)))
@@ -411,10 +414,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     setShowBar(true); change<FilterSet>(setFilters)({ Filters: [...filters.Filters.filter((x) => x.Column !== col), f], Or: false })
   }
   function followFk() {
-    const fk = cols.data?.find((c) => c.Name === res?.columns[cc()]?.name)?.FK, v = selRow && cellValue(selRow, cc())
+    const name = res?.columns[cc()]?.name, fk = cols.data?.find((c) => c.Name === name)?.FK, v = selRow && cellValue(selRow, cc())
     if (!fk || !onFollow) return notify('This column has no foreign key')
     if (v === null || v === undefined) return notify('The value is NULL')
-    onFollow({ Schema: fk.RefSchema, Name: fk.RefTable, Kind: 'table' }, { Filters: [{ Column: fk.RefColumns[0], Op: '=', Value: v, Enabled: true }], Or: false })
+    onFollow({ Schema: fk.RefSchema, Name: fk.RefTable, Kind: 'table' }, { Filters: [{ Column: fk.RefColumns[Math.max(0, Math.min(fk.Columns?.indexOf(name!) ?? 0, fk.RefColumns.length - 1))], Op: '=', Value: v, Enabled: true }], Or: false }) // the referenced column at this column's place in a composite key, as the TUI
   }
   // find / replace over the loaded rows. The cursor moves to the match; replace edits through the same pending-change path as typing.
   const colNames2 = res?.columns.map((c) => c.name) ?? []
@@ -471,7 +474,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     show_all_columns: () => change<string[]>(setHidden)([]),
     show_ddl: () => setView('ddl'), show_index: () => { setView('structure'); setSection('indexes') }, triggers: () => { setView('structure'); setSection('triggers') },
     show_tree: () => (info.caps.Document ? setView('tree') : notify('The Tree view is for document databases (MongoDB, Redis, DynamoDB)')),
-    next_page: () => { if (res && res.cells.length >= page) change<number>(setOffset)(offset + page) },
+    next_page: () => { if (hasNext) change<number>(setOffset)(offset + page) },
     prev_page: () => { if (offset > 0) change<number>(setOffset)(Math.max(0, offset - page)) },
     find: () => { if (view === 'data') openFind() }, find_next: () => stepFind(1), find_prev: () => stepFind(-1),
     first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
@@ -512,7 +515,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <Select className="bg-raised border-transparent" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         <button onClick={() => { setExpFilters(null); setDlg('export') }} title="Export this table">Export</button>
-        <button className="btn-icon text-[15px] leading-none" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
+        <button className="btn-icon" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
         <span className="flex-1 min-w-0" />
         {view === 'data' && res?.editable && !stale && <>
           <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>
@@ -565,7 +568,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'structure' && !(obj.Kind === 'table' && info.caps.Editor === 'sql') && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} />}
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
       {view === 'data' && marks.length > 0 && (
-        <div className="border-t border-rule-2 bg-panel flex flex-col max-h-[42%] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
+        <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
+          {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
           <div className="flex items-center gap-2 px-2.5 py-2">
             <strong className="font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
             <span className="flex-1 min-w-0 text-ink-2 truncate">Nothing is sent until you choose Send changes.</span>
@@ -575,15 +579,15 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             <button className="btn-primary" onClick={commit}>Send changes</button>
           </div>
           {trayOpen && (
-            <div className="overflow-auto border-t border-rule px-2.5 pt-1.5 pb-2.5 text-[11.5px] font-mono">
+            <div className="flex-1 min-h-0 overflow-auto border-t border-rule px-2.5 pt-1.5 pb-2.5 text-[11.5px] font-mono">
               {marks.map((m) => (
                 <div className="flex gap-2.5 items-baseline py-[3px] px-1 -mx-1 rounded-[2px] hover:bg-raised" key={m.id}>
-                  <span className="flex-1 min-w-0 wrap-anywhere whitespace-nowrap overflow-hidden text-ellipsis">
+                  <span className="flex-1 min-w-0 wrap-anywhere whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${m.from ?? 'NULL'}\n→ ${m.to ?? 'NULL'}` : undefined}>
                     {m.kind === 'insert' && <><span className="text-new font-bold">+ </span>{clip(m.detail ?? '', 160)}</>}
                     {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
                     {m.kind === 'update' && <><span className="text-ink-2">{m.col} on {m.where}:  </span><del className="text-del decoration-1">{clip(m.from ?? 'NULL', 80)}</del> <ins className="text-edit no-underline">{clip(m.to ?? 'NULL', 80)}</ins></>}
                   </span>
-                  <button className="btn-ghost" onClick={m.revert} aria-label={`Undo change to ${m.where}`}>Undo</button>
+                  <button className="btn-ghost" onClick={m.revert} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                 </div>
               ))}
             </div>
@@ -594,7 +598,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="toolbar bg-canvas border-b-0! border-t border-rule text-[12px] text-ink-2">
           <button disabled={offset === 0} onClick={() => change<number>(setOffset)(Math.max(0, offset - page))} aria-label="Previous page" title="Previous page">‹ Prev</button>
           <span className="tabular-nums">{res && !res.cells.length ? <span className="text-ink">No rows</span> : <span className="text-ink">{from.toLocaleString()}–{to.toLocaleString()}</span>}{total && !(res && !res.cells.length) ? <> of <span className="text-ink" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
-          <button disabled={!res || res.cells.length < page} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page">Next ›</button>
+          <button disabled={!hasNext} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page">Next ›</button>
           {total && !total.exact && <button className="btn-ghost" onClick={() => setExact(true)} title="Run a COUNT(*) instead of the estimate">Count exactly</button>}
           {total && page > 0 && total.n > page && <span className="text-ink-3">page {Math.floor(offset / page) + 1}{total.exact ? ` of ${Math.max(1, Math.ceil(total.n / page)).toLocaleString()}` : ''}</span>}
           {limit > page && <span className="text-ink-3" title="Set by [general] row_limit in the config">capped at {page.toLocaleString()} per page by row_limit</span>}
@@ -675,7 +679,7 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
       </tbody></table>
       <h4>Columns</h4>
       <table><thead><tr>{reorder && <th aria-label="Order" />}<th>Name</th><th>Type</th><th>Null</th><th>Default</th><th>Key</th><th>Extra</th><th>References</th></tr></thead><tbody>
-        {columns.map((c, i) => <tr key={c.Name} aria-selected={selected === c.Name} className={`cursor-pointer ${selected === c.Name ? 'bg-raised' : 'hover:bg-panel'}`} onClick={() => onSelect(c.Name)} onDoubleClick={() => obj.Kind === 'table' && onEdit(c)} title={obj.Kind === 'table' ? 'Click to select, Row detail or a double click edits the column' : undefined} draggable={reorder} onDragStart={() => { dragCol.current = i }} onDragOver={(e) => { if (dragCol.current !== null) e.preventDefault() }}
+        {columns.map((c, i) => <tr key={c.Name} aria-selected={selected === c.Name} tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === ' ') { e.preventDefault(); onSelect(c.Name) } else if (e.key === 'Enter' && obj.Kind === 'table') { e.preventDefault(); onSelect(c.Name); onEdit(c) } }} className={`cursor-pointer ${selected === c.Name ? 'bg-raised' : 'hover:bg-panel'}`} onClick={() => onSelect(c.Name)} onDoubleClick={() => obj.Kind === 'table' && onEdit(c)} title={obj.Kind === 'table' ? 'Click to select, Row detail or a double click edits the column' : undefined} draggable={reorder} onDragStart={() => { dragCol.current = i }} onDragOver={(e) => { if (dragCol.current !== null) e.preventDefault() }}
           onDrop={() => { const from = dragCol.current; dragCol.current = null; if (from !== null && from !== i) move(columns[from].Name, i) }}>
           {reorder && <td className="whitespace-nowrap"><span className="cursor-grab text-ink-3" aria-hidden title="Drag to move this column">⠿</span>
             <button className="btn-ghost px-1" disabled={i === 0} aria-label={`Move ${c.Name} up`} onClick={() => move(c.Name, i - 1)}>▲</button>

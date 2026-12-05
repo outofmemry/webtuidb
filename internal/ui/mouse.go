@@ -11,7 +11,7 @@ import (
 // click handles a left click at screen cell (x, y): row 0 is the top bar, the body follows.
 // shortcut: only the sidebar list and the table data grid react; tabs, dialogs, query results and split panes ignore clicks.
 func (w *Workspace) click(x, y int) tea.Cmd {
-	sbW, _, _, mainW, mainH := layoutOf(w.showSB, w.showDetail, w.showConsole, w.W, w.H)
+	sbW, _, _, mainW, mainH := w.layout(w.W, w.H)
 	y-- // the top bar
 	if y < 0 || y >= mainH || w.panes.split {
 		return nil
@@ -79,6 +79,13 @@ type mouseState struct {
 	lastAt       time.Time
 	lastX, lastY int
 	drag         *colDrag
+	pane         *paneDrag
+}
+
+// paneDrag is a pane border being dragged: which pane, where the drag started and the pane's size then.
+type paneDrag struct {
+	key        string // sidebar | detail | console
+	x, y, size int
 }
 
 type colDrag struct {
@@ -102,11 +109,30 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		case tea.MouseLeft:
 			double := time.Since(ms.lastAt) < doubleClick && ms.lastX == mm.X && ms.lastY == mm.Y
 			ms.lastAt, ms.lastX, ms.lastY = time.Now(), mm.X, mm.Y
+			if k, size := w.paneEdge(mm.X, mm.Y); k != "" { // a pane border: drag it to resize, double-click for the default size
+				if double {
+					delete(a.panes, k)
+					a.savePanes()
+					return nil
+				}
+				ms.pane = &paneDrag{key: k, x: mm.X, y: mm.Y, size: size}
+			}
 			return w.mouseClick(mm.X, mm.Y, double)
 		case tea.MouseRight:
 			return w.mouseRight(mm.X, mm.Y)
 		}
 	case tea.MouseMotionMsg:
+		if p := ms.pane; p != nil && mm.Button == tea.MouseLeft {
+			n := p.size + mm.X - p.x // the sidebar's right edge follows the pointer
+			switch p.key {
+			case "detail": // the details' left edge: moving left makes them wider
+				n = p.size - (mm.X - p.x)
+			case "console": // the console's top edge: moving up makes it taller
+				n = p.size - (mm.Y - p.y)
+			}
+			a.panes[p.key] = max(n, 1) // layoutSized keeps it inside the window
+			return nil
+		}
 		if d := ms.drag; d != nil && mm.Button == tea.MouseLeft {
 			if dx := mm.X - d.x; dx != 0 {
 				d.tab.grid.Resize(d.col, dx)
@@ -114,12 +140,41 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 			}
 		}
 	case tea.MouseReleaseMsg:
+		if ms.pane != nil {
+			ms.pane = nil
+			a.savePanes()
+		}
 		if d := ms.drag; d != nil {
 			ms.drag = nil
 			d.tab.saveWidths()
 		}
 	}
 	return nil
+}
+
+// paneEdge names the pane border at screen cell (x, y) that a drag resizes, and that pane's size: the sidebar's
+// right edge, the row details' left edge (each with the blank column beside it), or the console's top edge.
+func (w *Workspace) paneEdge(x, y int) (string, int) {
+	W := w.a.w
+	sbW, detW, conH, _, mainH := w.layout(W, w.a.bodyH())
+	y-- // the top bar
+	switch {
+	case conH > 0 && y == mainH:
+		return "console", conH
+	case y < 0 || y >= mainH:
+	case sbW > 0 && (x == sbW-1 || x == sbW):
+		return "sidebar", sbW
+	case detW > 0 && (x == W-detW || x == W-detW-1):
+		return "detail", detW
+	}
+	return "", 0
+}
+
+// savePanes keeps the dragged pane sizes for the next start.
+func (a *App) savePanes() {
+	if a.d.State != nil {
+		a.d.State.SetPaneSizes(a.panes)
+	}
 }
 
 // hit says which pane a screen cell is in and where inside its frame the cell is.
@@ -134,7 +189,7 @@ type hit struct {
 
 func (w *Workspace) hitTest(x, y int) hit {
 	W, H := w.a.w, w.a.bodyH()
-	sbW, detW, conH, mainW, mainH := layoutOf(w.showSB, w.showDetail, w.showConsole, W, H)
+	sbW, detW, conH, mainW, mainH := w.layout(W, H)
 	y-- // the top bar
 	h := hit{pane: "none", sx: x, mainW: mainW, mainH: mainH, conTop: mainH}
 	switch {
@@ -158,12 +213,15 @@ func (w *Workspace) mouseClick(x, y int, double bool) tea.Cmd {
 	h := w.hitTest(x, y)
 	switch h.pane {
 	case "console":
+		was := w.focusConsole // an unfocused console shows its last lines; con.top only counts once it had the keys
 		w.focusConsole, w.focusSB, w.focusDetail = true, false, false
 		ls := w.consoleLines()
 		rows := w.consoleRows()
 		top := max(0, len(ls)-rows)
-		if w.focusConsole {
+		if was {
 			top = clamp(w.con.top, 0, max(0, len(ls)-rows))
+		} else {
+			w.con.top = top
 		}
 		if i := top + h.y - 1; h.y >= 1 && i < len(ls) {
 			w.con.sel = i
@@ -250,7 +308,7 @@ func (w *Workspace) mouseRight(x, y int) tea.Cmd {
 
 // consoleRows is the number of statement lines the console frame shows.
 func (w *Workspace) consoleRows() int {
-	_, _, conH, _, _ := layoutOf(w.showSB, w.showDetail, w.showConsole, w.a.w, w.a.bodyH())
+	_, _, conH, _, _ := w.layout(w.a.w, w.a.bodyH())
 	return max(1, conH-2-boolInt(w.con.searching))
 }
 

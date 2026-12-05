@@ -115,6 +115,12 @@ terminal is W×H)`. The sidebar takes a quarter of the width (24 to 40 cells), t
 (30 to 46 cells) and the console a quarter of the height (5 to 12 lines). The console is only drawn when the
 body is at least 14 lines tall; when the main pane would be narrower than 20 cells the side panes are not drawn.
 
+Drag a pane's edge with the mouse to resize it: the sidebar's right edge, the row-detail pane's left edge, or the
+console's top edge. Double-click an edge to put that pane back to its default size. The sizes are kept in
+`state.json` (`pane_sizes`) for the next start. A dragged pane never leaves the main pane narrower than 40
+cells: when the terminal gets narrower, the row-detail pane gives way first, then the sidebar, down to 16 cells
+each.
+
 ## The web frame
 
 | Part | What it shows |
@@ -141,6 +147,12 @@ in the accent colour across the top of the page. (The terminal tints borders onl
 The prefix works in the browser as it does in the terminal: press {{< key "C-d" >}} and a panel at the bottom
 right lists the keys for the focused area (`C-d then`). A click anywhere cancels a pressed prefix. Bindings the
 web does not implement are listed in grey.
+
+Drag the sidebar's right edge, a drawer's left edge (History, Saved queries, Jobs and Row details share one width)
+or the console's top edge to resize it; the handle lights up under the pointer. With the keyboard, Tab to the handle
+and use the arrow keys (16 px a step); Home or a double click puts the default size back. The sizes are kept in
+the browser. However large you make them, the sidebar stays within 30% of the window's width, a drawer within 34%
+and the console within 60% of its height, so the tabs keep room as the window shrinks.
 
 On a phone-sized window the sidebar becomes a drawer (the **Objects** button in the top bar opens it), and the
 drawers and the jobs centre cover the screen.
@@ -175,6 +187,7 @@ dragging to select text with your terminal as usual.
 | Click in a data grid | Moves the cursor to the cell. |
 | Click a column header | Sorts by that column, ascending; a second click sorts descending and a third removes the sort. |
 | Drag a header edge | Resizes the column; the width is saved for that table. |
+| Drag a pane edge | Resizes the sidebar, the row-detail pane or the console; a double click resets it (see [Size](#size)). |
 | Double-click a cell | Same as {{< key "Enter" >}}: edit the cell, or quick look on a read-only grid. |
 | Click in a SQL editor | Places the cursor (with a split editor, also focuses the editor you clicked). Click the results to focus them. |
 | Click in the console or the row-detail pane | Focuses it (and in the console selects the line). The row-detail pane takes the focus only when the tab has rows to show. |
@@ -191,8 +204,10 @@ the same menus.
 Both UIs take their colours from `[theme]`: a built-in palette by `name` (`dark`, `light`, `auto`,
 `silver-dark`, `jade-dark`, `polaris-dark`, `sunset-dark`, `sunset-light`), a theme file, and
 `[theme.colors]` overrides for single keys such as `accent`, `sidebar_bg`, `tabs_bg` or `window_bg`. `auto`
-follows the terminal's background in the terminal and `prefers-color-scheme` in the browser. See
-[Themes](../../configuration/themes/).
+follows the terminal's background in the terminal and `prefers-color-scheme` in the browser. Any Ghostty
+theme works too. A connection, tag or sidebar item coloured with one of the preset colours (red, orange, amber,
+green, teal, cyan, blue, purple, pink, grey) is drawn in the theme's own colour of that name, so it changes with
+the theme; a colour code you typed yourself stays as it is. See [Themes](../../configuration/themes/).
 
 ## Settings
 

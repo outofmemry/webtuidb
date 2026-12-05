@@ -13,7 +13,9 @@ import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
 import { SqlViewer } from './components/query/SqlViewer'
 import { Prompts } from './components/shell/Dialogs'
+import { applyPaneSizes } from './components/shell/Splitter'
 
+applyPaneSizes() // the pane sizes dragged in an earlier visit
 initToken() // must run before the router reads the URL, so the token never stays in the address bar
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } })

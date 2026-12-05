@@ -25,7 +25,7 @@ type consoleState struct {
 
 // consoleDrawn reports whether the console pane has room on screen (layoutOf hides it in a short terminal).
 func (w *Workspace) consoleDrawn() bool {
-	_, _, conH, _, _ := layoutOf(w.showSB, w.showDetail, w.showConsole, w.a.w, w.a.bodyH())
+	_, _, conH, _, _ := w.layout(w.a.w, w.a.bodyH())
 	return conH > 0
 }
 

@@ -1,11 +1,12 @@
 // Console pane: the log of statements the session ran, with find, errors-only and copy.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, qs, type MenuItem } from '../../utils/api'
 import { copyText } from '../../utils/copy'
 import { TabMenu } from './TabMenu'
 import { msg } from './ui'
 import { Icon } from './Icon'
+import { Splitter } from './Splitter'
 
 const KW = /\b(select|from|where|insert|into|values|update|set|delete|create|alter|drop|table|index|join|left|right|inner|outer|on|group|order|by|limit|offset|having|and|or|not|null|as|in|is|like|begin|commit|rollback|truncate)\b|('(?:[^']|'')*')|(--[^\n]*)|(\b\d+(?:\.\d+)?\b)/gi
 function highlight(sql: string): ReactNode[] {
@@ -37,8 +38,13 @@ export function ConsolePane({ conn, items, notify, onClose }: { conn: string; it
   const copy = (text: string) => copyText(text).then(() => notify?.('Copied the line'), (e) => notify?.(msg(e)))
   const mark = (t: string): ReactNode => { // the find text is highlighted inside a plain-text line
     if (!find) return highlight(t)
-    const at = t.toLowerCase().indexOf(find.toLowerCase())
-    return at < 0 ? highlight(t) : <>{highlight(t.slice(0, at))}<mark className="bg-edit/40 text-ink">{t.slice(at, at + find.length)}</mark>{highlight(t.slice(at + find.length))}</>
+    const lo = t.toLowerCase(), f = find.toLowerCase(), out: ReactNode[] = []
+    let from = 0
+    for (let at = lo.indexOf(f); at >= 0; at = lo.indexOf(f, from)) { // every match on the line
+      out.push(<Fragment key={`t${at}`}>{highlight(t.slice(from, at))}</Fragment>, <mark key={at} className="bg-edit/40 text-ink">{t.slice(at, at + f.length)}</mark>)
+      from = at + f.length
+    }
+    return from === 0 ? highlight(t) : <>{out}{highlight(t.slice(from))}</>
   }
   // keymap actions of the console context (data-ctx="console"): the TUI's / n N y e m
   const rowRef = useRef<HTMLDivElement>(null)
@@ -64,7 +70,8 @@ export function ConsolePane({ conn, items, notify, onClose }: { conn: string; it
   const run = (a: string, text: string) => (a === 'find' ? document.getElementById('console-find')?.focus() : a === 'copy' ? copy(text) : a === 'errors_only' ? setErrs((v) => !v) : clear())
   const list: MenuItem[] = items?.length ? items : [{ label: 'Find…', action: 'find' }, { label: 'Copy line', action: 'copy' }, { label: 'Errors only', action: 'errors_only' }, { label: 'Clear', action: 'clear_console' }]
   return (
-    <div className="h-[200px] flex-none border-t border-rule flex flex-col bg-canvas font-mono" data-ctx="console" role="region" aria-label="Console log">
+    <div className="relative h-[clamp(96px,var(--con-h,200px),60vh)] flex-none border-t border-rule flex flex-col bg-canvas font-mono" data-ctx="console" role="region" aria-label="Console log">
+      <Splitter pane="con" edge="top" label="Resize the console" />
       <div className="toolbar bg-canvas"><strong className="font-medium">Console</strong>
         <input id="console-find" className="flex-1 min-w-[8em] max-w-[22em] text-[12px] py-0" aria-label="Find in the console" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind('') } }} />
         <button className={`btn-ghost ${errs ? 'btn-on' : ''}`} aria-pressed={errs} onClick={() => setErrs(!errs)}>Errors only</button>
