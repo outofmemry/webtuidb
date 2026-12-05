@@ -20,6 +20,7 @@ import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
 import { openRecentFile, openSqlFile, revealPath } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
+import { Splitter } from '../components/shell/Splitter'
 import { Sidebar } from '../components/sidebar/Sidebar'
 import { BackupDialog } from '../components/admin/BackupDialog'
 import { McpDialog } from '../components/admin/McpDialog'
@@ -32,13 +33,14 @@ import { DiagramTab } from '../components/diagram/DiagramTab'
 import { MetricsTab } from '../components/boards/MetricsTab'
 import { Logo } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
-import { Layer, MENU, at as place } from '../components/shell/Layer'
+import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs } from '../utils/workspaces'
 import { Icon } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
+import { themed, themedHex, onAccent } from '../utils/theme'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -65,6 +67,7 @@ const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
+const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
 const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? <>Query <span className="font-mono text-[11px] text-ink-3">{t.n}</span></> : PAGES[t.kind])
 
 export function Workspace({ sid, target }: { sid: string; target?: Target }) {
@@ -123,7 +126,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // MCP approval sheet: a client sent a non-read-only statement and waits for an answer
   const approvals = useQuery({ queryKey: ['mcpapprovals'], queryFn: () => api<{ id: string; token: string; connection: string; sql: string }[]>('GET', '/mcp/approvals'), refetchInterval: (q) => (q.state.error instanceof ApiError && q.state.error.status === 401 ? false : 2000), gcTime: 0 })
   const approval = approvals.data?.[0]
-  const answerApproval = (approve: boolean) => { if (approval) api('POST', `/mcp/approvals/${approval.id}`, { approve }).catch((e) => notify(String(e.message ?? e))).finally(() => approvals.refetch()) }
+  const answerApproval = (approve: boolean) => { if (approval) api('POST', `/mcp/approvals/${approval.id}`, { approve, token: approval.token, sql: approval.sql }).catch((e) => notify(String(e.message ?? e))).finally(() => approvals.refetch()) }
   const [pending, setPending] = useState<string | null>(null) // context the prefix was pressed in, for which-key
   const machine = useRef<Machine | null>(null)
   const act = useRef<(a: string) => void>(() => {})
@@ -227,7 +230,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       const k = canon(e); if (!k) return
       const ctx = contextOf(), wasPending = m.pending
       const r = m.feed(ctx, k, inTextField())
-      if (r.passthrough) return
+      if (r.passthrough) { if (wasPending) setPending(null); return } // the prefix pressed twice ends the key sheet too
       if (r.action && !wasPending && !supported(r.action)) return // a no-prefix key for an action the web lacks: let the browser have it
       e.preventDefault(); e.stopPropagation()
       setPending(r.pending ? ctx : null)
@@ -253,8 +256,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
   // the connection's colour is the accent; without one the tag's colour is, and a production / staging tag also gets a thin bar across the top
   const tagColor = meta.data.tags?.find((t) => t.name === i.tag)?.color
+  // a preset colour is drawn as the theme's colour of that name, so it changes with the theme (themed)
   const accentColor = i.color || tagColor
-  const accent = accentColor ? ({ '--accent': accentColor, '--on-accent': onAccent(accentColor) } as CSSProperties) : undefined
+  const accent = accentColor ? ({ '--accent': themed(accentColor), '--on-accent': onAccent(themedHex(accentColor) ?? '') } as CSSProperties) : undefined
   const risky = /^(prod|production|live|staging|stage)/i.test(i.tag || '')
 
   const p = split ? focus : 0 // the focused pane; new tabs open there
@@ -513,9 +517,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'help': return setHelp(true)
       case 'reconnect': return void confirm(`Reconnect to ${i.name}? Unsent changes in open tabs are lost.`, undefined, 'Reconnect').then((ok) => { if (ok) reconnect() })
       case 'safe_mode': return setSafeDlg(true)
-      case 'toggle_console': return setConsoleOn((c) => !c)
+      case 'toggle_console': return zen ? notify(`The panels are hidden: ${shortcutOf('toggle_panels')} brings them back`) : setConsoleOn((c) => !c)
       case 'open_anything': return setPalette(true)
-      case 'open_database': return (dbs.data?.databases.length ?? 0) > 1 ? setDbMenu(true) : notify('Only one database here')
+      case 'open_database': return !dbs.data ? notify(dbs.isError ? 'Could not list the databases' : 'Still loading the databases') : dbs.data.databases.length > 1 ? setDbMenu(true) : notify('Only one database here')
       case 'next_workspace': return cycle(1)
       case 'prev_workspace': return cycle(-1)
       case 'connection_details': return setInfoDlg(true)
@@ -595,7 +599,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         </div>
         {switcher && (
           <Layer onClose={() => { setSwitcher(false); setAskDb(null) }}>
-            <div className={SWITCHER} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label="Connections">
+            <div className={SWITCHER} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label="Connections" onKeyDown={menuKeys}>
               {conns.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading…</div>}
               {(conns.data ?? []).map((c) => {
                 const open = openSessions()[c.Name]
@@ -613,11 +617,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); closeOtherConns() }}>Close other connections</button>
               <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); setTool('mcp') }}>MCP activity</button>
               <button role="menuitem" className={SW_ITEM} onClick={() => nav({ to: '/' })}>All connections</button>
-              <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); logOut() }}>Log out</button>
+              {(meta.data?.login || meta.data?.secure) && <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); logOut() }}>Log out</button>}
             </div>
           </Layer>
         )}
-        <span className="font-mono text-[11.5px] text-ink-2 truncate min-w-0 shrink max-[760px]:hidden">{i.serverInfo}{i.encoding ? ` · ${i.encoding}` : ''}</span>
+        <span className="font-mono text-[11.5px] text-ink-2 truncate min-w-0 shrink max-[760px]:hidden">{i.serverInfo}{i.encoding ? `, ${i.encoding}` : ''}</span>
         <button className="chip hover:text-ink hover:border-ink-3 cursor-pointer" title="Safe mode decides what needs confirmation before it is sent. Click to change it." onClick={() => setSafeDlg(true)}>{i.levelLabel}</button>
         {i.readOnly && <span className="chip border-del text-del" title="This connection refuses every statement that changes data">read only</span>}
         {(dbs.data?.databases.length ?? 0) > 1 && (
@@ -625,13 +629,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             <button ref={dbBtn} className="flex items-center gap-1.5 px-2 py-0.5 font-medium text-[14px] border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}>{i.database}<Icon n="caret" size={12} className="opacity-80" /></button>
             {dbMenu && (
               <Layer onClose={() => setDbMenu(false)}>
-                <div className={SWITCHER} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label={i.caps.DatabaseNoun || 'Databases'}>
+                <div className={SWITCHER} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label={i.caps.DatabaseNoun || 'Databases'} onKeyDown={menuKeys}>
                   {dbs.data!.databases.map((d) => (
                     <div key={d} className={`group flex items-center rounded-[2px] hover:bg-raised ${d === i.database ? 'bg-raised' : ''}`} onContextMenu={(e) => { e.preventDefault(); setDbMenuAt({ x: e.clientX, y: e.clientY, db: d }) }}>
                       <button role="menuitem" className={`${SW_ITEM} flex-1 min-w-0 ${d === i.database ? 'btn-on' : ''}`} autoFocus={d === i.database} onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left + 24, y: r.bottom, db: d }) } }} onClick={() => { setDbMenu(false); if (d !== i.database) switchDb(d) }}>
                         <span className="flex-1 min-w-0 truncate">{d}</span>{d === i.database && <span className="text-ink-2">current</span>}
                       </button>
-                      <button className="btn-ghost btn-icon opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100" aria-label={`Actions for ${d}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left, y: r.bottom, db: d }) }}><Icon n="more" /></button>
+                      <button className="btn-ghost btn-icon opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" aria-label={`Actions for ${d}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left, y: r.bottom, db: d }) }}><Icon n="more" /></button>
                     </div>
                   ))}
                 </div>
@@ -640,20 +644,20 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           </div>
         )}
         <span className="flex-1 min-w-0" />
-        {toolbar.map((t) => <button key={t.name} className={`btn-ghost px-2.5! py-[3px]! flex-none ${KEEP.has(t.name) ? 'max-[760px]:hidden' : 'max-[980px]:hidden'} ${t.icon ? 'btn-icon' : ''} ${t.on ? 'btn-on' : ''}`} aria-pressed={t.on === undefined ? undefined : t.on} aria-label={t.icon ? t.title : undefined} title={t.title} onClick={t.run}>{t.label}</button>)}
-        <button className="btn-icon flex-none hidden max-[980px]:inline-block text-[17px] leading-none" aria-label="Menu" aria-haspopup="menu" title="More: new query, history, saved queries, open anything, key bindings, disconnect" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMobileMenu({ x: r.right - 220, y: r.bottom + 2 }) }}><Icon n="more" /></button>
+        {toolbar.map((t) => <button key={t.name} className={`btn-ghost py-[3px]! flex-none ${KEEP.has(t.name) ? 'max-[760px]:hidden' : 'max-[980px]:hidden'} ${t.icon ? 'btn-icon w-7!' : 'px-2.5!'} ${t.on ? 'btn-on' : ''}`} aria-pressed={t.on === undefined ? undefined : t.on} aria-label={t.icon ? t.title : undefined} title={t.title} onClick={t.run}>{t.label}</button>)}
+        <button className="btn-icon flex-none hidden max-[980px]:inline-grid" aria-label="Menu" aria-haspopup="menu" title="More: new query, history, saved queries, open anything, key bindings, disconnect" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMobileMenu({ x: r.right - 220, y: r.bottom + 2 }) }}><Icon n="more" /></button>
       </div>
       {mobileMenu && <TabMenu x={mobileMenu.x} y={mobileMenu.y} onClose={() => setMobileMenu(null)} items={[['New query', () => newQuery()], ['History', () => setDrawer(drawer === 'history' ? '' : 'history')], ['Saved queries', () => setDrawer(drawer === 'queries' ? '' : 'queries')], ['Open anything', () => setPalette(true)], ['Key bindings', () => setHelp(true)], ['-', () => {}], ['Disconnect', disconnect]]} />}
       <div className="flex flex-1 min-h-0 relative">
         {side && <div className="hidden max-[760px]:block fixed inset-0 z-[25] bg-backdrop" onClick={() => setSide(false)} aria-hidden />}
-        <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} />
+        <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} current={(() => { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? t.obj : undefined })()} />
         <div className={`flex-1 min-w-0 grid bg-canvas grid-rows-[auto_minmax(0,1fr)] ${split ? 'grid-cols-2 max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-1'}`}>
           {(split ? [0, 1] : [0]).map((pn) => (
             <div key={pn} className={`flex h-8 min-w-0 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
               {tabs.filter((t) => t.pane === pn).map((t) => (
                 <div key={t.id} role="tab" aria-selected={t.id === actives[pn]} tabIndex={t.id === actives[pn] ? 0 : -1} draggable
                   title={t.kind === 'table' ? (t.obj.Schema ? `${t.obj.Schema}.${t.obj.Name}` : t.obj.Name) : t.name}
-                  className={`group flex items-center gap-1 pl-3.5 pr-1.5 cursor-pointer whitespace-nowrap border-r border-rule hover:text-ink hover:bg-panel ${t.id === actives[pn] ? 'text-ink bg-[var(--tab-active-bg,var(--panel))] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2'} ${dragTab === t.id ? 'opacity-40' : ''}`}
+                  className={`group flex flex-none w-[184px] items-center gap-1 pl-3.5 pr-1.5 cursor-pointer whitespace-nowrap border-r border-rule hover:text-ink hover:bg-panel ${t.id === actives[pn] ? 'text-ink bg-[var(--tab-active-bg,var(--panel))] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2'} ${dragTab === t.id ? 'opacity-40' : ''}`}
                   onClick={() => setActive(pn, t.id)} onContextMenu={(e) => { e.preventDefault(); setTmenu({ x: e.clientX, y: e.clientY, id: t.id }) }}
                   onKeyDown={(e) => { // keyboard: Enter shows the tab, shift+F10 / the menu key opens its menu, alt+arrows move it
                     if (e.target !== e.currentTarget) return
@@ -665,18 +669,18 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                   onDragStart={(e) => { setDragTab(t.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-webtuidb-tab', String(t.id)) }} onDragEnd={() => setDragTab(null)}
                   onDragOver={(e) => { if (dragTab !== null && dragTab !== t.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
                   onDrop={(e) => { if (dragTab === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); reorder(dragTab, t.id, e.clientX > r.left + r.width / 2); setDragTab(null) }}>
-                  <span className="max-w-[240px] truncate mr-1">{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-[11px]">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
-                  <button className={`btn-ghost btn-icon w-6 text-[14px] ${t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label="Tab menu" aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
-                  <button className={`btn-ghost btn-icon w-6 ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label={dirtyIds.has(t.id) ? 'Close tab (has unsent changes)' : 'Close tab'} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
+                  <span className="flex-1 min-w-0 truncate mr-1">{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-[11px]">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
+                  <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
+                  <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
                 </div>
               ))}
-              <button className="btn-ghost btn-icon self-center ml-1 text-ink-3 hover:text-ink" aria-label="New query tab" title={`New query (${display(km!.prefix)} e)`} onClick={() => { setFocus(pn); newQuery() }}><Icon n="plus" /></button>
+              <button className="btn-ghost btn-icon self-center ml-1 text-ink-3 hover:text-ink" aria-label="New query tab" title={`New query (${shortcutOf('new_query_tab')})`} onClick={() => { setFocus(pn); newQuery() }}><Icon n="plus" /></button>
             </div>
           ))}
           {!tabs.some((t) => t.pane === 0) && <div className={`${EMPTY} col-start-1 row-start-2 font-sans`}>
             <p className="m-0">Pick a table from the list, or start a new query.</p>
             <p className="mt-4 mb-0 flex flex-wrap gap-2"><button className="btn-primary" onClick={() => newQuery()}>New query</button><button onClick={() => setPalette(true)}>Open anything</button><button className="btn-ghost" onClick={() => setHelp(true)}>Key bindings</button></p>
-            <p className="mt-5 mb-0 text-[12.5px] text-ink-3 font-mono">Shortcuts start with <kbd>{display(km!.prefix)}</kbd>: then <kbd>e</kbd> for a query, <kbd>p</kbd> to open anything, <kbd>?</kbd> for the list.</p>
+            <p className="mt-5 mb-0 text-[12.5px] text-ink-3 font-mono"><kbd>{shortcutOf('new_query_tab')}</kbd> for a query, <kbd>{shortcutOf('open_anything')}</kbd> to open anything, <kbd>{shortcutOf('help')}</kbd> for the list.</p>
           </div>}
           {split && !tabs.some((t) => t.pane === 1) && <div className={`${EMPTY} col-start-2 row-start-2 max-[760px]:col-start-1 max-[760px]:row-start-4`} onMouseDownCapture={() => setFocus(1)}>This pane is empty. Open a tab here, or <button className="btn-ghost" onClick={splitRight}>close the split</button>.</div>}
           {tabs.map((t) => {
@@ -835,12 +839,6 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
 }
 
 // Text colour that reads on the connection's colour; non-hex colours fall back to the default.
-function onAccent(hex: string) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!m) return undefined
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#1e1f23' : '#f6f5f1'
-}
 
 const encPath = (p: string) => p.split('/').map(encodeURIComponent).join('/')
 const ITEM_BTN = 'btn-ghost text-[11px] px-1.5'
@@ -920,8 +918,9 @@ function Drawer({ kind, conn, dir, menus, notify, onUse, onRun, onInsert, onClos
     if (f) f.text().then((t) => then(f.name, t))
   }
   return (
-    <div className="w-[340px] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full">
-      <div className="toolbar"><strong className="flex-1 min-w-0 font-medium">{kind === 'history' ? 'History' : 'Saved queries'}</strong>
+    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full">
+      <Splitter pane="dr" edge="left" label="Resize the side panel" />
+      <div className="toolbar"><strong className="flex-1 min-w-[7em] truncate font-medium" title={kind === 'history' ? 'History' : 'Saved queries'}>{kind === 'history' ? 'History' : 'Saved queries'}</strong>
         {kind === 'history' && <>
           <button className="btn-ghost" onClick={async () => { try { const f = await download('/history/export' + qs({ conn, format: 'csv' })); saveBlob(f.blob, `${conn}-history.csv`) } catch (e) { fail('Could not save history')(e) } }}>Save As…</button>
           <label className="btn-ghost cursor-pointer border border-transparent px-1.5 hover:bg-raised">Import…<input type="file" accept=".csv,.json" hidden onChange={(e) => readFile(e, async (name, text) => { try { await api('POST', '/history/import', { Conn: conn, Format: name.endsWith('.csv') ? 'csv' : 'json', Content: text }); hist.refetch(); notify('Imported history') } catch (er) { fail('Could not import')(er) } })} /></label>

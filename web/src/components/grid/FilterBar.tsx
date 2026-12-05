@@ -56,7 +56,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
     <div ref={rows} className="flex flex-col gap-1.5 px-2.5 py-2 border-b border-rule bg-panel" data-ctx="filterbar" role="group" aria-label="Filters" onKeyDown={(e) => {
       if (e.defaultPrevented) return // the keymap already dispatched it
       // Alt+N / Alt+C / Alt+E arrive as keymap actions (no-prefix bindings), answered below
-      if (e.key === 'Enter' && !(e.target as HTMLElement).closest('[role=menu]')) apply()
+      if (e.key === 'Enter' && !(e.target as HTMLElement).closest('[role=menu], [aria-haspopup]')) apply() // Enter on a drop-down opens it, nothing more
     }}>
       {draft.Filters.map((f, i) => (
         <div className="flex items-center gap-1.5 max-[760px]:flex-wrap" key={i} onFocusCapture={() => { row.current = i }}>

@@ -39,7 +39,7 @@ export function ChartView({ stmt, columns, cells, notify }: { stmt: string; colu
   }
   return (
     <div className="flex-1 min-h-0 overflow-auto p-3" ref={box}>
-      <div className="flex gap-1.5 mb-2" role="group" aria-label="Chart type">{kinds.map((k) => <button key={k} className={(kind || s?.kind) === k ? 'btn-on' : ''} onClick={() => setKind(k)}>{k}</button>)}
+      <div className="flex gap-1.5 mb-2" role="group" aria-label="Chart type">{kinds.map((k) => <button key={k} aria-pressed={(kind || s?.kind) === k} className={(kind || s?.kind) === k ? 'btn-on' : ''} onClick={() => setKind(k)}>{k}</button>)}
         {s && s.values.length > 0 && <><button className="ml-auto" onClick={savePng}>Save as PNG</button><button onClick={addToBoard}>Add to Metrics Board</button></>}</div>
       {q.error && <div className="text-del text-[12.5px]">{q.error.message}</div>}
       {s && s.values.length === 0 && <div className="text-ink-2 text-[12.5px]">Nothing to draw: the result has no numeric column.</div>}

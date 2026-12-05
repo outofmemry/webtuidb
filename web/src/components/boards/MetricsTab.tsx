@@ -40,7 +40,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const board = (list.data ?? []).find((b) => b.name === name && !b.error)
   const valsRef = useRef(vals); valsRef.current = vals
   useEffect(() => { if (!name && list.data?.length) setName(list.data.find((b) => !b.error)?.name ?? '') }, [list.data, name])
-  useEffect(() => { if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name])
+  useEffect(() => { setPanels([]); setErr(''); if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name]) // another board starts empty, not with the last one's panels
   useEffect(() => { if (name) setLayoutState(loadLayout(name)) }, [name])
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(layoutKey(name), JSON.stringify(l)) } catch { /* private mode: the arrangement lasts until reload */ } }
   const curBoard = useRef(''); curBoard.current = board?.name ?? ''
@@ -88,10 +88,12 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
     const t = setInterval(() => runRef.current(), board.refreshSecs * 1000)
     return () => clearInterval(t)
   }, [board?.name, board?.refreshSecs, shown, runSid])
+  const ro = useRef<ResizeObserver | null>(null)
   const box = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect(); ro.current = null // the callback ref gets null on unmount: the observer goes with the element
     if (!el) return
     const on = () => setCols(Math.max(1, Math.floor(el.clientWidth / 320)))
-    on(); new ResizeObserver(on).observe(el)
+    on(); (ro.current = new ResizeObserver(on)).observe(el)
   }, [])
   // display order: the saved order first, then panels the layout does not know yet
   const order = [...layout.order.filter((i) => i < panels.length), ...panels.map((_, i) => i).filter((i) => !layout.order.includes(i))]
@@ -145,7 +147,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
               <button onClick={() => exportPanel(a)} title={`Exports the result of ${a.Title}`}>{a.Title}</button></span>
           : a.var ? <label key={a.Title} className="flex items-center gap-1.5 text-[12px]">{a.Title}
               {a.Kind === 'dropdown'
-                ? <Select className="bg-raised border-transparent" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(x) => { setVals({ ...vals, [a.var!]: x }); setTimeout(() => runRef.current(), 0) }} options={a.options?.length ? a.options : opts[a.Title] ?? []} />
+                ? <Select className="bg-raised border-transparent" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(x) => { valsRef.current = { ...vals, [a.var!]: x }; setVals(valsRef.current); runRef.current() }} options={a.options?.length ? a.options : opts[a.Title] ?? []} />
                 : <input className="w-28" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(e) => setVals({ ...vals, [a.var!]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}</label> : null)}
         <span className="flex-1 min-w-0" />
         <button onClick={() => setForm('new')}>New board…</button>
@@ -223,7 +225,9 @@ function BoardForm({ mode, board, onSave, onClose }: { mode: 'new' | 'panel'; bo
         <label>Kind</label><Select aria-label="Kind" value={p.Kind} onChange={(v) => set('Kind', v)} options={KINDS} />
         {hasQuery && <><label>{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="font-mono min-h-[5em] bg-canvas" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}
         {plot && <><label>Chart columns</label><input aria-label="Chart columns" placeholder="x: day, y: orders, refunds" value={p.Chart} onChange={(e) => set('Chart', e.target.value)} /></>}
-        {p.Kind === 'button' && <><label>Runs panel</label><Select aria-label="Target" value={p.Target ?? ''} onChange={(v) => set('Target', v)} options={[{ value: '', label: 'pick a panel' }, ...titles]} /></>}
+        {p.Kind === 'button' && (titles.length
+          ? <><label>Runs panel</label><Select aria-label="Target" value={p.Target ?? ''} onChange={(v) => set('Target', v)} options={[{ value: '', label: 'pick a panel' }, ...titles]} /></>
+          : <><span /><p role="status" className="m-0 text-ink-2">A button runs another panel: add a panel that shows data first, then the button.</p></>)}
         {isVarPanel(p) && <><label>Variable</label><input aria-label="Variable" placeholder="region (used as $region in queries)" value={p.var ?? ''} onChange={(e) => set('var', e.target.value)} />
           <label>Default</label><input aria-label="Default" value={p.default ?? ''} onChange={(e) => set('default', e.target.value)} /></>}
         {p.Kind === 'dropdown' && <><label>Fixed options</label><input aria-label="Fixed options" placeholder="a, b, c (empty: use the query)" value={optText} onChange={(e) => setOptText(e.target.value)} /></>}

@@ -19,7 +19,8 @@ export function SortDialog({ columns, sort, onApply, onClose }: { columns: strin
         </div>
       ))}
       <div className={ACTIONS}>
-        <button onClick={() => setRows([...rows, { Column: columns.find((c) => !rows.some((r) => r.Column === c)) ?? columns[0], Desc: false }])}>Add column</button>
+        {(() => { const free = columns.find((c) => !rows.some((r) => r.Column === c)) // every column already sorts: nothing left to add
+          return <button disabled={!free} title={free ? undefined : 'Every column is already in the sort'} onClick={() => free && setRows([...rows, { Column: free, Desc: false }])}>Add column</button> })()}
         <span className="flex-1" /><button onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={!rows.some((r) => r.Column)} title={rows.some((r) => r.Column) ? undefined : 'Add a column to sort by'} onClick={() => onApply(rows.filter((r, i) => r.Column && rows.findIndex((x) => x.Column === r.Column) === i))}>Sort</button>
       </div>

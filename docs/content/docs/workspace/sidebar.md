@@ -32,6 +32,9 @@ terminal; the schema picker in the web). Then, in this order:
 | Your groups (**▣ name · count**) | Custom item groups, see below. |
 | **Tables · N**, **Views**, **Materialized views**, **Functions**, **Procedures**, **Sequences**, **Types** | Every object of the current schema by kind, sorted by name, with a count. The web calls the tables of MongoDB **Collections**. |
 
+The table the focused tab shows is marked as open: an accent bar at the left of its row and its name in bold
+(the web also tints the row), in every section it appears in.
+
 Each row has an icon by kind (`▦` table, `◫` view, `◩` materialized view, `ƒ` function or procedure, `#`
 sequence, `T` type) and, dimmed after the name, the detail the driver reports: a table's size on disk
 (`orders 312 kB`), a function's arguments (`customer_order_count (p_customer_id integer)`), a type's kind

@@ -13,6 +13,8 @@ import { copyText } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { createTemplate } from '../../utils/templates'
 import { Icon } from '../shell/Icon'
+import { Splitter } from '../shell/Splitter'
+import { presetName, themed } from '../../utils/theme'
 
 const TITLE = 'flex items-baseline gap-1.5 px-3 pt-3.5 pb-1 text-[11.5px] text-ink-2 select-none'
 const MI = 'menu-item'
@@ -27,13 +29,20 @@ const SYSTEM_SCHEMA = /^(information_schema|pg_.*|mysql|performance_schema|sys|s
 const WRITES = new Set(['new_table', 'new_schema', 'new_database', 'drop_schema', 'import', 'clone', 'rename', 'truncate', 'delete_item'])
 const KINDS: [string, string][] = [['table', 'Tables'], ['view', 'Views'], ['matview', 'Materialized views'], ['function', 'Functions'], ['procedure', 'Procedures'], ['sequence', 'Sequences'], ['type', 'Types']]
 
+// a row eases its background in on hover and slides its name a little right; the row of the table the focused tab
+// shows (current) keeps the accent bar and a tint, so the open table is found at a glance
+const SB_ROW = 'hover:bg-panel focus-visible:bg-panel motion-safe:transition-[background-color,box-shadow,padding] motion-safe:duration-150 motion-safe:ease-out [&>span.flex-1]:motion-safe:transition-transform [&>span.flex-1]:motion-safe:duration-150 hover:[&>span.flex-1]:translate-x-[2px]'
+const SB_OPEN = 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] shadow-[inset_2px_0_0_var(--accent)] text-ink font-medium'
+
 type Props = {
   open?: boolean; collapsed?: boolean
   sid: string; info: SessionInfo; meta: Meta
   onOpen: (o: ObjRef) => void; onQueryText: (t: string) => void; onPlan: (p: Plan) => void; notify: (m: string) => void; onDiagram: (o: ObjRef) => void
+  current?: ObjRef // the table the focused tab shows: its row is marked as open
 }
 
-export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText, onPlan, notify, onDiagram }: Props) {
+export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText, onPlan, notify, onDiagram, current }: Props) {
+  const isCur = (o: ObjRef) => !!current && current.Name === o.Name && current.Schema === o.Schema && current.Kind === o.Kind
   const qc = useQueryClient()
   const sb = meta.config.sidebar
   // the schema shown is the session's current schema: switching it on the server makes the editor, search, Open anything,
@@ -247,13 +256,13 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
   const item = (o: DbObject, qualify = false) => (<div key={o.Schema + '.' + o.Name + o.Kind}>
-    <div className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] hover:bg-panel focus-visible:bg-panel ${marked.has(keyOf(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(keyOf(o)) || undefined}
+    <div className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(keyOf(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(keyOf(o)) || undefined} aria-current={isCur(o) || undefined}
       onClick={() => { last.current = o; clearTimeout(click.current); click.current = setTimeout(() => onOpen(o), 200) }}
       onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
-      {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: colors[keyOf(o)] }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(keyOf(o)) ? <span className="text-accent">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
+      {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(keyOf(o)) ? <span className="text-accent">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
       {o.Detail && <span className="font-mono text-[11px] leading-[normal] text-ink-3 max-w-[7em] truncate text-right group-hover:hidden group-has-[:focus-visible]:hidden" title={o.Detail}>{o.Detail}</span>}
       <span className="hidden group-hover:flex group-has-[:focus-visible]:flex">
         <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}><Icon n="star" className={isPinned(o) ? 'fill-current' : ''} /></button>
@@ -268,12 +277,13 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const empty = objects.isSuccess && kindCount === 0 && !groups.some((g) => found(g.items.map(lookup).filter((o): o is DbObject => !!o)).length) && !(info.caps.Editor === 'redis' && !filter && all.length > 0)
 
   return (
-    <div className={`w-[260px] flex-none border-r border-rule flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:w-[min(86vw,320px)] max-[760px]:motion-safe:transition-transform max-[760px]:duration-150 max-[760px]:ease-out ${open ? 'max-[760px]:translate-none max-[760px]:shadow-pop' : 'max-[760px]:-translate-x-[102%]'} ${collapsed ? 'hidden max-[760px]:flex' : 'flex'}`} data-ctx="sidebar">
+    <div className={`relative w-[clamp(180px,var(--sb-w,260px),30vw)] flex-none border-r border-rule flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:w-[min(86vw,320px)] max-[760px]:motion-safe:transition-transform max-[760px]:duration-150 max-[760px]:ease-out ${open ? 'max-[760px]:translate-none max-[760px]:shadow-pop' : 'max-[760px]:-translate-x-[102%]'} ${collapsed ? 'hidden max-[760px]:flex' : 'flex'}`} data-ctx="sidebar">
+      <Splitter pane="sb" edge="right" label="Resize the sidebar" />
       <div className="flex flex-col gap-1.5 px-2.5 py-2 border-b border-rule">
         <div className="flex items-center gap-1">
           <div className="relative flex-1 min-w-0">
             <input ref={filterBox} className="w-full bg-panel border-transparent hover:border-rule-2 pr-6" placeholder="Filter objects" aria-label="Filter objects" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setFilter('') } }} />
-            {filter && <button className="btn-ghost btn-icon absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6 text-[13px] text-ink-3" aria-label="Clear the filter" title="Clear" onClick={() => { setFilter(''); filterBox.current?.focus() }}><Icon n="x" /></button>}
+            {filter && <button className="btn-ghost btn-icon absolute right-0.5 top-1/2 -translate-y-1/2 text-ink-3" aria-label="Clear the filter" title="Clear" onClick={() => { setFilter(''); filterBox.current?.focus() }}><Icon n="x" /></button>}
           </div>
           <button className="btn-ghost btn-icon" title="Create a database, schema or table" aria-label="Create" aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCreateAt({ x: r.left, y: r.bottom + 2 }); setCreate('menu') }}><Icon n="plus" /></button>
           <button className={`btn-ghost btn-icon ${objects.isFetching ? 'motion-safe:animate-[spin_1s_linear_infinite]' : ''}`} title="Refresh the list" aria-label="Refresh the list" onClick={() => { objects.refetch(); short.refetch() }}><Icon n="refresh" /></button>
@@ -299,10 +309,10 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         {info.caps.Editor === 'redis' && !filter && (() => {
           const rows = flattenKeys(buildKeyTree(all), folders)
           return <><div className={TITLE}>Keys<span className="text-ink-3 text-[11px]">{all.length}</span></div>{rows.map((r) => r.folder
-            ? <div key={'f' + r.path} className="flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] hover:bg-panel" style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" aria-expanded={r.open}
+            ? <div key={'f' + r.path} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" aria-expanded={r.open}
                 onClick={() => setFolders((x) => { const n = new Set(x); n.has(r.path) ? n.delete(r.path) : n.add(r.path); return n })}>
                 <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-[11px]">{r.count}</span></div>
-            : <div key={'k' + r.path} className="flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] hover:bg-panel" style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" title={r.obj!.Name}
+            : <div key={'k' + r.path} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
                 onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
                 <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-[11px] text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>)}</>
         })()}
@@ -327,7 +337,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       {menuAt && <TabMenu x={menuAt.x} y={menuAt.y} label={menuAt.o.Name} items={objectItems(menuAt.o)} onClose={() => setMenu(null)} />}
       {colorFor && <Dialog title={`Colour of ${colorFor.Name}`} onClose={() => setColorFor(null)}>
         <div className="flex items-center gap-2">
-          {SWATCHES.map((c) => <button key={c} className={`w-6 h-6 p-0 rounded-[2px] ${colors[keyOf(colorFor)] === c ? 'outline outline-2 outline-ink' : ''}`} style={{ background: c }} aria-label={`Use ${c}`} onClick={() => { setColor(colorFor, c); setColorFor(null) }} />)}
+          {SWATCHES.map((c) => <button key={c} className={`w-6 h-6 p-0 rounded-[2px] ${colors[keyOf(colorFor)] === c ? 'outline outline-2 outline-ink' : ''}`} style={{ background: themed(c) }} aria-label={`Use ${presetName(c) ?? c}`} aria-pressed={colors[keyOf(colorFor)] === c} onClick={() => { setColor(colorFor, c); setColorFor(null) }} />)}
           <input type="color" aria-label="Pick a colour" className="w-8 h-6 p-0" value={/^#[0-9a-f]{6}$/i.test(colors[keyOf(colorFor)] ?? '') ? colors[keyOf(colorFor)] : '#7aa2f7'} onChange={(e) => setColor(colorFor, e.target.value)} />
           <button className="btn-ghost" onClick={() => { setColor(colorFor, ''); setColorFor(null) }}>None</button>
         </div>

@@ -1,5 +1,5 @@
 // Query variables: values for the parameters of a query before it runs.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -10,9 +10,10 @@ export const PARAM_FORMATS: [string, string][] = [['colon', ':name'], ['dollar',
 export function VariablesDialog({ names: first, init, format: first_fmt, onFormat, onRun, onClose }: { names: string[]; init: Record<string, string>; format: string; onFormat: (f: string) => Promise<string[]>; onRun: (v: Record<string, string>, format: string) => void; onClose: () => void }) {
   const [names, setNames] = useState(first), [format, setFormat] = useState(first_fmt), [err, setErr] = useState('')
   const [vals, setVals] = useState<Record<string, string>>(Object.fromEntries(first.map((n) => [n, init[n] ?? ''])))
+  const want = useRef(first_fmt) // the newest format asked for: a slower answer for an older pick is dropped
   const pick = async (f: string) => {
-    setFormat(f); setErr('')
-    try { const n = await onFormat(f); setNames(n); setVals((v) => Object.fromEntries(n.map((x) => [x, v[x] ?? init[x] ?? '']))) } catch (e) { setErr(msg(e)) }
+    setFormat(f); setErr(''); want.current = f
+    try { const n = await onFormat(f); if (want.current !== f) return; setNames(n); setVals((v) => Object.fromEntries(n.map((x) => [x, v[x] ?? init[x] ?? '']))) } catch (e) { setErr(msg(e)) }
   }
   return (
     <Dialog title="Query parameters" onClose={onClose}>

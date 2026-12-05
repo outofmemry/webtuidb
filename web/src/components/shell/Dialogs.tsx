@@ -51,15 +51,17 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
     const el = box.current, a = document.activeElement
     if (el && (!a || a === document.body)) el.focus()
   })
+  // closed on the click, not the press: the release must not land on whatever the dialog covered (F-02); a press inside dragged out does not count
+  const downOut = useRef(false)
   const trap = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return
-    const l = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length)
+    if (e.key !== 'Tab' || (e.target as Element).closest('[role=dialog]') !== e.currentTarget) return // a dialog nested in this one traps its own Tab
+    const l = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length && x.closest('[role=dialog]') === e.currentTarget)
     if (!l.length) return
     const first = l[0], last = l[l.length - 1], at = document.activeElement
     if (e.shiftKey && (at === first || at === e.currentTarget)) { e.preventDefault(); last.focus() } else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus() }
   }
   return (
-    <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onClose(); downOut.current = false }}>
       <div className={`popover motion-safe:animate-pop px-5 py-[18px] focus:outline-none ${wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-auto max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:px-4 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-[2px] [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_pre]:whitespace-pre-wrap`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
         <div className="flex items-start gap-3 mb-[14px]">
           <h2 className="flex-1 min-w-0 m-0 text-[18px] leading-tight [overflow-wrap:anywhere]">{title}</h2>

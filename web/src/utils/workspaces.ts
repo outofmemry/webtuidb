@@ -31,7 +31,8 @@ export const persistable = (t: Record<string, unknown>): boolean => typeof t.tex
 export const capText = (t: Record<string, unknown>): Record<string, unknown> => (typeof t.text === 'string' && t.text.length > MAX_TAB_TEXT ? { ...t, text: t.text.slice(0, MAX_TAB_TEXT) } : t)
 export function saveTabs(sid: string, v: SavedTabs) {
   const keep = v.tabs.map(persistable) // dropping a tab shifts the indexes of the active ones
-  const at = (i: number) => Math.max(0, keep.slice(0, i).filter(Boolean).length)
+  const n = keep.filter(Boolean).length
+  const at = (i: number) => Math.max(0, Math.min(n - 1, keep.slice(0, i).filter(Boolean).length)) // a dropped last tab falls back to the one before
   set(sessionStorage, TABS + sid, JSON.stringify({ ...v, tabs: v.tabs.filter((_, i) => keep[i]).map(capText), active: [at(v.active[0]), at(v.active[1])] }))
 }
 

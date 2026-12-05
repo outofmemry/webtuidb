@@ -76,7 +76,7 @@ edits `web.password`.
   can reach the port can also keep you out for a minute at a time.
 - Without a password set, `POST /api/login` answers "login is not enabled ([web] password is not set)".
 
-There is no **Log out** button. A session ends when:
+**Log out** (on the Connections page, and in the connection switcher of a workspace) closes this tab's database sessions, expires the login cookie and forgets the token. It is shown only when there is something to sign out of: a `[web] password`, or a token (`--secure`, `--token`, `WEBTUIDB_TOKEN`). Otherwise a session ends when:
 
 - you close the browser tab (the token in `sessionStorage` goes with it; with a password, the cookie remains
   until it expires);

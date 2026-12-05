@@ -129,11 +129,11 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
       </>}
       {gate && <GateFields gate={gate} label="Safe mode" password={password} setPassword={setPassword} />}
       {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? '' : 'Done. ') : 'Importing. '}{job.rows} rows in {job.batches} batches.</div>}
-      {job?.error && <div className="text-del mt-1 whitespace-pre-wrap">Stopped: {job.error}</div>}
-      {err && <div className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
+      {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">Stopped: {job.error}</div>}
+      {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}>
         <button disabled={running} onClick={onClose}>{job?.done ? 'Close' : 'Cancel'}</button>
-        {!job?.done && <button className="btn-primary" disabled={running || !file || !prev || (gate?.password && !password) || undefined} onClick={() => start(!!gate)}>Import</button>}
+        {(!job?.done || !!job.error) && <button className="btn-primary" disabled={running || !file || !prev || (gate?.password && !password) || undefined} onClick={() => start(!!gate)}>{job?.error ? 'Import again' : 'Import'}</button>}
       </div>
     </Dialog>
   )

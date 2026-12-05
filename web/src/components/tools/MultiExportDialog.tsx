@@ -17,7 +17,7 @@ function SchemaTables({ sid, schema, picked, toggle, all }: { sid: string; schem
   const every = keys.length > 0 && keys.every((k) => picked.has(k))
   return (
     <div className="pl-5">
-      {q.isLoading && <div className="text-ink-2">Loading…</div>}{q.error && <div className="text-del">{q.error.message}</div>}
+      {q.isLoading && <div className="text-ink-2">Loading…</div>}{q.error && <div role="alert" className="text-del">{q.error.message}</div>}
       {all && keys.length > 1 && <label className="flex items-center gap-1.5 text-ink-2"><input type="checkbox" checked={every} onChange={(e) => toggle(keys, e.target.checked)} />All tables of {schema || 'this database'}</label>}
       {tables.map((n) => <label key={n} className="flex items-center gap-1.5"><input type="checkbox" checked={picked.has(at(schema, n))} onChange={(e) => toggle([at(schema, n)], e.target.checked)} />{n}</label>)}
     </div>
@@ -39,6 +39,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
   const list = [...picked].map((k) => { const [Schema, Name] = k.split('\u0000'); return { Schema, Name } })
   const several = new Set(list.map((o) => o.Schema)).size > 1
   const go = async () => {
+    if (list.length > 1 && pattern.trim() && !pattern.includes('{table}')) return setErr('With several tables the file name needs {table}, or every download gets the same name.')
     setBusy(true); setErr('')
     const ac = abort.current = new AbortController()
     try {
@@ -73,7 +74,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
       {format === 'csv' && meta?.csvWarning && <div className="text-edit text-[12px]" role="alert">{meta.csvWarning}</div>}
       <p className="text-ink-2 text-[12px]">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
       {state && <div className="text-[12.5px]" role="status">{state}</div>}
-      {err && <div className="text-del mt-1">{err}</div>}
+      {err && <div role="alert" className="text-del mt-1">{err}</div>}
       <div className="flex justify-end gap-2 mt-[18px]"><button onClick={() => { abort.current?.abort(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
     </Dialog>
   )

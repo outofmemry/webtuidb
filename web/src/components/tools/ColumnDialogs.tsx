@@ -25,7 +25,7 @@ export function AddFkDialog({ sid, from, col, to, onPlan, onClose }: { sid: stri
       <div className={ROW}><label className="w-28 text-ink-2">Name</label><input className="flex-1 min-w-0" aria-label="Constraint name" value={name} onChange={(e) => setName(e.target.value)} /></div>
       <div className={ROW}><label className="w-28 text-ink-2">On delete</label><Select aria-label="On delete" value={onDelete} onChange={setDel} options={ACTIONS_FK} /></div>
       <div className={ROW}><label className="w-28 text-ink-2">On update</label><Select aria-label="On update" value={onUpdate} onChange={setUpd} options={ACTIONS_FK} /></div>
-      {err && <div className="text-del whitespace-pre-wrap">{err}</div>}
+      {err && <div role="alert" className="text-del whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !ref || !name.trim()} onClick={go}>{busy ? 'Planning…' : 'Preview statement'}</button></div>
     </Dialog>
   )
@@ -58,7 +58,7 @@ export function ColumnDialog({ sid, obj, col, onPlan, onClose }: { sid: string; 
         <div className={ROW}><label className="w-28 text-ink-2">Nullable</label><label className="flex items-center gap-1.5"><input type="checkbox" checked={nullable} onChange={(e) => setNullable(e.target.checked)} />Allows NULL</label></div>
         <div className={ROW}><label className="w-28 text-ink-2">Default</label><input className="flex-1 min-w-0 font-mono" aria-label="Default" placeholder="none; an SQL expression" value={def} onChange={(e) => setDef(e.target.value)} /></div>
         {(col.PK || col.Extra) && <div className="text-ink-3 text-[12px]">{col.PK ? 'Primary key. ' : ''}{col.Extra ? `Extra: ${col.Extra}. ` : ''}These are not changed here.</div>}
-        {err && <div className="text-del whitespace-pre-wrap">{err}</div>}
+        {err && <div role="alert" className="text-del whitespace-pre-wrap">{err}</div>}
         <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button className="btn-primary" type="submit" disabled={busy || same || !name.trim() || !type.trim()}>{busy ? 'Planning…' : 'Preview statement'}</button></div>
       </form>
     </Dialog>

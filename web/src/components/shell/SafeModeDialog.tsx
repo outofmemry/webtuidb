@@ -34,7 +34,7 @@ export function SafeModeDialog({ sid, info, onClose, onDone }: { sid: string; in
         <form onSubmit={(e) => { e.preventDefault(); go(pick, pw) }}>
           <p className="text-ink-2 mt-0">Enter the database password to change safe mode.</p>
           <input type="password" autoFocus className="w-full" aria-label="Database password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          <div className={ACTIONS}><button type="button" onClick={() => setPick(null)}>Back</button><button className="btn-primary" type="submit" disabled={!pw}>Change</button></div>
+          <div className={ACTIONS}><button type="button" onClick={() => { setPick(null); setErr('') }}>Back</button><button className="btn-primary" type="submit" disabled={!pw}>Change</button></div>
         </form>
       )}
       {err && <div role="alert" className="text-del mt-2">{err}</div>}

@@ -50,6 +50,8 @@ export function TabMenu({ x, y, items, onClose, label = 'Menu' }: { x: number; y
     const was = document.activeElement as HTMLElement | null
     return () => { if (was && document.contains(was)) was.focus() }
   }, [])
+  const hover = useRef<number | undefined>(undefined) // a short delay, so a pointer crossing a group on its way elsewhere opens nothing
+  useEffect(() => () => clearTimeout(hover.current), [])
   const run = (fn: () => void) => { onClose(); fn() }
   const openSub = (i: number, el: HTMLElement, focus = false) => {
     const r = el.getBoundingClientRect(), n = (entries[i] as { items: Item[] }).items.length, w = 250
@@ -82,7 +84,7 @@ export function TabMenu({ x, y, items, onClose, label = 'Menu' }: { x: number; y
         {entries.map((en, i) => en === 'sep' ? <hr key={i} className="border-t border-rule my-1" />
           : 'group' in en ? (
             <button key={'g' + en.group} role="menuitem" data-group={i} aria-haspopup="menu" aria-expanded={sub?.i === i} autoFocus={i === 0}
-              className={`menu-item ${sub?.i === i ? 'bg-raised' : ''}`} onMouseEnter={(e) => openSub(i, e.currentTarget)} onClick={(e) => openSub(i, e.currentTarget, true)}>
+              className={`menu-item ${sub?.i === i ? 'bg-raised' : ''}`} onMouseEnter={(e) => { const el = e.currentTarget; clearTimeout(hover.current); hover.current = window.setTimeout(() => openSub(i, el), 150) }} onMouseLeave={() => clearTimeout(hover.current)} onClick={(e) => openSub(i, e.currentTarget, true)}>
               <span className="flex-1">{en.group}</span><Icon n="caret" size={12} className="-rotate-90 text-ink-2" />
             </button>
           ) : row(en.item, en.item[0], i === 0))}

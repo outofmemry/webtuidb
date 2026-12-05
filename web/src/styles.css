@@ -5,7 +5,7 @@
 /* Tailwind entry point. Components carry utility classes; this file only holds the palette (the
    terminal UI's Tokyo-Night colours), element defaults, and the few shared utilities below.
    The connection's own colour is the only accent: the workspace sets --accent inline. */
-:root {
+:root, [data-theme='dark'] {
   --canvas: #16161e; --panel: #1a1b26; --raised: #24283b; --rule: #2a2f45; --rule-2: #3b4261;
   --ink: #c0caf5; --ink-2: #7f8796; --ink-3: #565f89;
   --edit: #e0af68; --del: #f7768e; --new: #9ece6a;
@@ -25,7 +25,7 @@
     color-scheme: light;
   }
 }
-:root[data-theme='light'] {
+[data-theme='light'] {
   --canvas: #eceff8; --panel: #f6f7fc; --raised: #dfe3f0; --rule: #cfd4e6; --rule-2: #b8bdd1;
   --ink: #2c3250; --ink-2: #6c7086; --ink-3: #8a8fa8;
   --edit: #a8680a; --del: #c4264a; --new: #3a7d0a;
@@ -122,8 +122,10 @@
 @utility menu-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border-color: transparent; padding: 3px 8px; &:hover:not(:disabled) { border-color: transparent; background: var(--raised); } &:focus-visible { outline-offset: -2px; } }
 /* a hairline label: safe-mode level, read only, tags */
 @utility chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 1px solid var(--rule-2); border-radius: 2px; font-family: var(--font-mono); font-stretch: 80%; font-size: 11.5px; line-height: 18px; color: var(--ink-2); white-space: nowrap; }
-/* an icon-only button in a toolbar: square, no label */
-@utility btn-icon { width: 28px; padding-left: 0; padding-right: 0; text-align: center; font-size: 15px; & > svg:only-child { margin-inline: auto; } }
+/* an icon-only button: the icon centred in a square. Its height is a text button's (the 14px icon gets 3px above and
+   below to fill the 20px line), so it lines up with the buttons beside it: 28px bordered, 24px as a ghost. As a ghost it
+   outranks btn-ghost's 6px side padding (:is counts the class), or the icon sits 2px right of the box's centre. */
+@utility btn-icon { display: inline-grid; place-items: center; width: 28px; padding-inline: 0; font-size: 15px; line-height: 20px; & > svg { margin-block: 3px; } &:is(.btn-ghost) { width: 24px; padding-inline: 0; } }
 /* a row of controls with a hairline under it */
 @utility toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--rule); font-family: var(--font-mono); font-stretch: 80%; }
 
@@ -131,6 +133,7 @@
    shortcut: the selected-cell tint is found by its class text, because Grid.tsx builds it with a Tailwind arbitrary value; a data attribute on the cell is the upgrade. */
 html[data-grid-line] [role='grid'] { --rule: var(--grid-line); }
 html[data-cell-selection] [role='grid'] [role='gridcell'][class*='accent)_12%'] { background-color: var(--cell-selection) !important; }
+html[data-cell-selection] [role='grid'] [role='gridcell'][class*='accent)_12%'], html[data-cell-selection] [role='grid'] [role='gridcell'][class*='accent)_12%'] * { color: var(--cell-selection-fg, inherit) !important; }
 /* [web] auto_hide_scrollbars: thin bars show only while the pointer is over the scroller */
 html.scrollbars-auto * { scrollbar-color: transparent transparent; }
 html.scrollbars-auto *:hover { scrollbar-color: var(--rule-2) transparent; }

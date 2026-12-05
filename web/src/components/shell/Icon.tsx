@@ -2,7 +2,7 @@
 // (the text glyphs they replace changed size and weight with the font). They take the colour of the text around them.
 const PATHS = {
   x: 'M4 4l8 8M12 4l-8 8',
-  caret: 'M4 6.5l4 4 4-4',
+  caret: 'M4 6l4 4 4-4',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   plus: 'M8 3.5v9M3.5 8h9',
   refresh: 'M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3',

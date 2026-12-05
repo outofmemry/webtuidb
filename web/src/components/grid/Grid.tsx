@@ -88,7 +88,13 @@ import { colour, isJsonDoc } from './JsonView'
 const prettyCell = (v: string) => { const one = prettyJson(v, 1).replace(/\n\s*/g, ' '); return one.length <= 20 ? one : v }
 
 // cellText: a JSON value in a cell is coloured like the Tree view; anything else is plain text
-const cellText = (s: string) => (isJsonDoc(s) ? <span dangerouslySetInnerHTML={{ __html: colour(s, null) }} /> : s)
+// shortcut: the parse is cached per text (a cursor move re-renders every visible cell), dropped wholesale at 2000 entries; an LRU if that churns
+const jsonHtml = new Map<string, string | null>()
+const cellText = (s: string) => {
+  let h = jsonHtml.get(s)
+  if (h === undefined) { if (jsonHtml.size > 2000) jsonHtml.clear(); h = isJsonDoc(s) ? colour(s, null) : null; jsonHtml.set(s, h) }
+  return h === null ? s : <span dangerouslySetInnerHTML={{ __html: h }} />
+}
 
 export const show = (v: Val | undefined, server: string | null): string | null => {
   if (v === undefined) return server
@@ -119,7 +125,8 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_H, overscan: 12 })
   const [drag, setDrag] = useState<{ name: string; px: number } | null>(null)
   // widths: a drag wins, then a saved width, then one sized from the first rows (computed once per column set, so paging does not shift the columns)
-  const auto = useMemo(() => columns.map((c, i) => autoWidth(c, i, rows)), [columns]) // eslint-disable-line react-hooks/exhaustive-deps
+  const colKey = columns.map((c) => `${c.name}\0${c.type}`).join('\n') // each page brings a new columns array: key on what it holds
+  const auto = useMemo(() => columns.map((c, i) => autoWidth(c, i, rows)), [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const colW = columns.map((c, i) => (drag?.name === c.name ? drag.px : widths?.[c.name] ?? auto[i] ?? COL_W))
   const numeric = useMemo(() => columns.map((c) => isNumeric(c.type)), [columns])
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
@@ -129,9 +136,13 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     const x0 = e.clientX
     let px = from
     const move = (m: MouseEvent) => { px = Math.max(MIN_W, Math.min(MAX_W, from + m.clientX - x0)); setDrag({ name, px }) }
-    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); setDrag(null); if (px !== from) onResize?.(name, px) }
+    const off = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); dragOff.current = null }
+    const up = () => { off(); setDrag(null); if (px !== from) onResize?.(name, px) }
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
+    dragOff.current = off
   }
+  const dragOff = useRef<(() => void) | null>(null) // a grid closed mid-drag takes its window listeners with it
+  useEffect(() => () => dragOff.current?.(), [])
   // shift-selected rectangle: the anchor is where the shift movement started, the other corner is the cursor
   const [anchor, setAnchor] = useState<{ r: number; c: number } | null>(null)
   const curRow = rows.findIndex((r) => r.key === selected)
@@ -208,11 +219,13 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
         {table.getHeaderGroups()[0]?.headers.map((h) => {
           const i = sortOf(h.column.id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'text-right' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+            <div key={h.id} data-h={h.index} role="columnheader" aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'text-right' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
               {columns[h.index]?.pk ? <span className="text-accent mr-1" title="primary key" aria-label="primary key">◆</span> : null}{flexRender(h.column.columnDef.header, h.getContext())}
               {i >= 0 && <span className="text-accent ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
-              {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}
+              {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
+                onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
+                className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}
             </div>
           )
         })}
@@ -227,7 +240,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
             <div key={row.key} data-rk={row.key} className="group flex absolute left-0"
               style={{ top: v.start, height: ROW_H, width }} role="row" aria-selected={sel}>
               <div className={`${CELL} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_BG : 'bg-panel'} ${
-                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
+                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
               {columns.map((c, i) => {
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
@@ -237,7 +250,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                   <div key={c.name} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
                       ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
                       sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i] }}
-                    title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 200)}
+                    title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}
                     onClick={(e) => {
                       if (e.ctrlKey || e.metaKey) { onSelect?.(row.key); setCol(i); return open(row, i, true) } // ctrl+click: quick look (read only)
                       if (e.shiftKey && curRow >= 0) { if (!anchor) setAnchor({ r: curRow, c: col }) } else setAnchor(null); onSelect?.(row.key); setCol(i)

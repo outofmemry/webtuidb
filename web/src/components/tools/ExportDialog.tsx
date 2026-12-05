@@ -29,7 +29,9 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
   const [rows, setRows] = useState<number | null>(null) // a whole-table export runs as a background job: its progress
   const [err, setErr] = useState('')
   const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
+  const running = useRef('') // the server job of a whole-table export: a cancel stops it there too, not only the progress poll
+  const cancel = () => { abort.current?.abort(); if (running.current) api('DELETE', `/sessions/${sid}/jobs/${running.current}`).catch(() => {}); running.current = '' }
+  useEffect(() => cancel, []) // eslint-disable-line react-hooks/exhaustive-deps
   const go = async () => {
     setBusy(true); setErr(''); askNotify()
     try {
@@ -44,8 +46,9 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
       if (body.mode === 'table') {
         const { job } = await api<{ job: string }>('POST', `/sessions/${sid}/export`, { ...body, job: true })
         const ac = abort.current = new AbortController()
-        setRows(0)
+        setRows(0); running.current = job
         const j = await watchJob(sid, job, (x) => setRows(x.rows), ac.signal)
+        running.current = ''
         if (j.error) throw new Error(j.error)
         const f = await download(`/sessions/${sid}/jobs/${job}/file`)
         saveBlob(f.blob, f.name)
@@ -57,7 +60,7 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
     } catch (e) { if (!abort.current?.signal.aborted) { setErr(msg(e)); setBusy(false); setRows(null) } }
   }
   return (
-    <Dialog title={`Export ${table ? source.ref.Name : 'result'}`} onClose={() => { abort.current?.abort(); onClose() }}>
+    <Dialog title={`Export ${table ? source.ref.Name : 'result'}`} onClose={() => { cancel(); onClose() }}>
       <div className={ROW}><label className="w-28 text-ink-2">Format</label><Select aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }]} /></div>
       {table && <div className={ROW}><label className="w-28 text-ink-2">Rows</label><Select aria-label="Rows" value={page ? 'page' : 'all'} onChange={(v) => setPage(v === 'page')} options={[{ value: 'all', label: 'Whole table (filters applied)' }, { value: 'page', label: 'Current page only' }]} /></div>}
       {format === 'csv' && meta?.csvWarning && <div className="text-edit text-[12px] mb-1" role="alert">{meta.csvWarning}</div>}
@@ -75,8 +78,8 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
       <div className="text-ink-2 text-[12px]">Pattern tokens: <code>{'{connection} {database} {table} {tag} {date} {time}'}</code>. Default: <code>{meta?.export?.filename || '{table}'}</code>.</div>
       <div className="text-ink-2 text-[12px]">{source.columns.length ? `${source.columns.length} visible column${source.columns.length === 1 ? '' : 's'}.` : 'All columns.'}</div>
       {rows !== null && <div className="mt-2 text-[12.5px]" role="status">{rows} rows written…</div>}
-      {err && <div className="text-del mt-2">{err}</div>}
-      <div className={ACTIONS}><button onClick={() => { abort.current?.abort(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
+      {err && <div role="alert" className="text-del mt-2">{err}</div>}
+      <div className={ACTIONS}><button onClick={() => { cancel(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
     </Dialog>
   )
 }

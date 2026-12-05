@@ -51,7 +51,7 @@ export function SetValueDialog({ sid, schema, col, dialect, onPick, onClose }: {
       {seqs.length > 0 && <div className="flex items-center gap-2 mt-3"><label className="w-24 text-ink-2">Sequence</label>
         <Select aria-label="Sequence" value={seq} onChange={setSeq} options={[{ value: '', label: 'pick a sequence' }, ...seqs]} />
         <button disabled={!seq} onClick={() => expression(`nextval('${seq.replace(/'/g, "''")}'::regclass)`, onPick)}>Use nextval</button></div>}
-      {err && <div className="text-del mt-2">{err}</div>}
+      {err && <div role="alert" className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button></div>
     </Dialog>
   )

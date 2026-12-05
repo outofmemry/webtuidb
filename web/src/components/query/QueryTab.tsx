@@ -1,5 +1,5 @@
 import { JsonView } from '../grid/JsonView'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import CodeMirror from '@uiw/react-codemirror'
 import { MySQL, PostgreSQL, StandardSQL } from '@codemirror/lang-sql'
@@ -68,16 +68,22 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const y0 = e.clientY, h0 = edH
     let h = h0
     const move = (m: MouseEvent) => { h = Math.max(80, Math.min(900, h0 + m.clientY - y0)); setEdH(h) }
-    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); try { localStorage.setItem('webtuidb-editor-h', String(h)) } catch { /* private mode */ } }
+    const off = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); dragOff.current = null }
+    const up = () => { off(); try { localStorage.setItem('webtuidb-editor-h', String(h)) } catch { /* private mode */ } }
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
+    dragOff.current = off
   }
+  const dragOff = useRef<(() => void) | null>(null) // a tab closed mid-drag takes its window listeners with it
+  useEffect(() => () => dragOff.current?.(), [])
   const [wrap, setWrap] = useState(() => { try { const v = localStorage.getItem('webtuidb-wrap'); return v === null ? !!ed.Wrap : v === '1' } catch { return !!ed.Wrap } })
   const [text, setTextState] = useState(initial)
   const setText = (t: string) => { setTextState(t); onText?.(t) }
   const [showRes, setShowRes] = useState(true)
   const [msgView, setMsgView] = useState(false)
+  const uid = useId() // ties each result tab to the result panel for screen readers
   const [results, setResults] = useState<ExecItem[]>([])
   const [active, setActive] = useState(0)
+  useEffect(() => { setMsgView(false); setChart(false); setJson(false) }, [active]) // the view toggles belong to one result: another tab starts on its rows
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
   const [limit, setLimit] = useState(0)
@@ -163,7 +169,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep)
       else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem) }
       const at = items.findIndex((x) => x.error)
-      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setActive(keep.length + Math.max(0, at)); setPassword('')
+      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
@@ -418,17 +424,26 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       if (p.reason) return notify(p.reason) // the engine cannot page (Cassandra, DynamoDB): say so instead of re-running with a doubled limit
       const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: cur.stmt, limit: cur.cells.length * 2, vars: {}, pin: pinned ? pinId : undefined })
       if (r.results[0]?.error) return notify(r.results[0].error)
-      setResults((all) => all.map((x, i) => (i === active ? normItem(r.results[0]) : x)))
+      setResults((all) => all.map((x, i) => (i === active ? { ...normItem(r.results[0]), pinned: x.pinned } : x)))
     } catch (e) { notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
-    const idx = sel && sel[0] === 'r' ? [Number(sel.slice(1))] : cur.cells.map((_, i) => i)
-    copyText(formatRows(f, cur.columns, idx.map((i) => cur.cells[i]), meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${idx.length} row${idx.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
+    const one = selCells()
+    const rows = one ? [one] : cur.cells
+    copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
+  }
+  // the selected row's cells: a fetched row, or an added one with its staged values (one not typed yet is NULL)
+  const selCells = (): (string | null)[] | undefined => {
+    if (!cur || !sel) return
+    if (sel[0] === 'r') return cur.cells[Number(sel.slice(1))]
+    const n = sel[0] === 'n' ? P.inserts.find((x) => 'n' + x.id === sel) : undefined
+    return n && cur.columns.map((c) => show(n.vals[c.name], null))
   }
   const copyCell = () => {
-    if (!cur?.hasRows || !sel || sel[0] !== 'r') return notify('Select a row first')
-    copyText(cur.cells[Number(sel.slice(1))]?.[colRef.current] ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    const row = cur?.hasRows ? selCells() : undefined
+    if (!row) return notify('Select a row first')
+    copyText(row[colRef.current] ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
 
   // copy_cells_as / copy_column and the header menu for result grids
@@ -712,7 +727,9 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       </div>
       <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />
-        {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" title="Drag to resize the editor" className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('webtuidb-editor-h') } catch { /* private mode */ } }} />}
+        {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
+          onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('webtuidb-editor-h', String(h)) } catch { /* private mode */ } }}
+          className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('webtuidb-editor-h') } catch { /* private mode */ } }} />}
       </div>
       {second !== null && (
         <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
@@ -722,8 +739,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       {showRes && <>
       <div role="tablist" aria-label="Results" className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
         {results.map((r, i) => (
-          <div key={i} role="tab" aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? r.stmt.replace(/\s+/g, ' ')}</span>
+          <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
+            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? r.stmt.replace(/\s+/g, ' ')}</span>
           </div>
         ))}
         {results.length > 0 && <span className="flex-1 min-w-[6px]" />}
@@ -749,7 +766,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px] font-mono"><span><kbd>⌘</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
       </div>}
       {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-[12.5px] text-ink-2">Running…</div></>}
-      {resultsView()}
+      {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents">{resultsView()}</div>}
       </>}
       {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
         onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}

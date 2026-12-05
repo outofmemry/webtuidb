@@ -18,6 +18,7 @@ import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
 import { Help } from './Workspace'
 import { Icon } from '../components/shell/Icon'
+import { themed } from '../utils/theme'
 
 // shortcut: the same four presets as config.PasswordCmdPresets, used until GET /api/meta carries passwordCmdPresets
 const PRESETS = [
@@ -123,7 +124,7 @@ export function Connections() {
   // Duplicate: a local, editable copy ("name copy", "name copy2" when taken), as the TUI's c
   const duplicate = (c: Connection) => {
     let name = c.Name + ' copy'
-    while (list.some((o) => o.Name === name)) name += '2'
+    for (let n = 2; list.some((o) => o.Name === name); n++) name = `${c.Name} copy${n}`
     save.mutate([...list, { ...structuredClone(c), Name: name, Source: undefined }])
   }
   // Copy as URL: without the password unless asked for (clipboards are shared and synced), as the TUI's u / U
@@ -187,7 +188,7 @@ export function Connections() {
   if (conns.error) return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className="m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">webtuidb</h1></header><p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-del">{conns.error.message}</p><footer className="mt-16 text-ink-3 text-[12px]">Open the URL printed by <code>webtuidb --frontend</code>. It carries the access token.</footer></div></div>
   return (
     <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12">
-      <header className="relative flex flex-wrap items-baseline gap-2.5"><Favicon /><Mark size={44} className="absolute -left-[60px] top-0 max-[960px]:hidden" /><h1 className="flex-1 min-w-0 m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button><button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button><button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
+      <header className="relative flex flex-wrap items-baseline gap-2.5"><Favicon /><Mark size={44} className="absolute -left-[60px] top-0 max-[960px]:hidden" /><h1 className="flex-1 min-w-0 m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button>{(meta.data?.login || meta.data?.secure) && <button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button>}<button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
       <p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-ink-2">Pick a database to browse and edit. Each connection's safe mode decides what needs a confirmation or a password before it is sent.</p>
       <form className="flex items-center gap-[10px] mt-6 pb-2 border-b border-accent before:content-['>'] before:text-accent before:[font:500_16px_var(--font-mono)]" onSubmit={(e) => { e.preventDefault(); fromUrl() }}>
         <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 px-0 py-1.5 text-[16px] leading-[1.3] focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} />
@@ -218,7 +219,7 @@ export function Connections() {
             {g && <div className={`group/g flex items-center gap-2 mt-7 pb-1.5 text-[12px] text-ink-2 border-b border-rule font-mono ${drag ? 'outline outline-1 outline-offset-2 outline-accent/60' : ''}`} onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { if (drag) { e.preventDefault(); moveTo(drag, g); setDrag(null) } }}><span className="flex-1 min-w-0 truncate">{g}<span className="ml-2 text-ink-3">{list.filter((c) => (c.Group ?? '') === g).length}</span></span>
               <button className="btn-ghost text-[11.5px] opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => renameGroup(g)}>Rename</button><button className="btn-ghost btn-danger text-[11.5px] opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => deleteGroup(g)}>Delete</button></div>}
             {shown.map(({ c, idx }) => (c.Group ?? '') === g && (
-              <div className="group grid grid-cols-[8px_28px_1fr_auto] gap-x-4 items-center p-3 -mx-3 border-b border-rule first:border-t cursor-pointer hover:bg-panel focus-within:bg-panel max-[760px]:grid-cols-[8px_28px_1fr] max-[760px]:px-2 max-[760px]:-mx-2" key={c.Name} style={{ '--c': c.Color || tagColor(c) || undefined } as CSSProperties} tabIndex={0} draggable={!c.Source} onDragStart={() => setDrag(c.Name)} onDragEnd={() => setDrag(null)}
+              <div className="group grid grid-cols-[8px_28px_1fr_auto] gap-x-4 items-center p-3 -mx-3 border-b border-rule first:border-t cursor-pointer hover:bg-panel focus-within:bg-panel max-[760px]:grid-cols-[8px_28px_1fr] max-[760px]:px-2 max-[760px]:-mx-2" key={c.Name} style={{ '--c': themed(c.Color || tagColor(c)) } as CSSProperties} tabIndex={0} draggable={!c.Source} onDragStart={() => setDrag(c.Name)} onDragEnd={() => setDrag(null)}
                 onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; openConn(c) }}
                 onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter') openConn(c); else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left + 40, y: r.bottom, c, idx }) } }}
                 onContextMenu={(e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, c, idx }) }}>
@@ -226,12 +227,12 @@ export function Connections() {
                 <Logo driver={c.Driver} size={28} className="text-ink-2 group-hover:text-ink" />
                 <div className="flex-1 min-w-0"><span className="text-[20px] leading-[1.15] font-medium tracking-[-.015em] [overflow-wrap:anywhere]">{c.Name}</span>
                   {open[c.Name] && <span className="chip ml-2.5 align-[3px] border-new text-new" title="A workspace for this connection is open in this browser tab">● open</span>}
-                  {c.Tag && <span className="chip ml-2.5 align-[3px] font-medium" style={tagColor(c) ? { borderColor: tagColor(c), color: tagColor(c) } : undefined}>{c.Tag}</span>}
+                  {c.Tag && <span className="chip ml-2.5 align-[3px] font-medium" style={tagColor(c) ? { borderColor: themed(tagColor(c)), color: themed(tagColor(c)) } : undefined}>{c.Tag}</span>}
                   {c.ReadOnly && <span className="chip ml-2 align-[3px]" title="Every statement that changes data is refused">read only</span>}
                   {c.Source && <span className="chip ml-2 align-[3px] text-ink-3" title={`From the connection source ${c.Source}. Edit that file to change it.`}>source</span>}
                   <div className="mt-0.5 font-mono text-[12px] leading-normal text-ink-2 [overflow-wrap:anywhere]"><b className="font-normal text-ink mr-3">{LABELS[c.Driver] ?? c.Driver}</b>{fileBased.includes(c.Driver) ? c.Database : `${c.Host}${c.Port ? ':' + c.Port : ''}${c.Database ? '/' + c.Database : ''}`}{c.lastConnected && <span className="ml-3 text-ink-3" title={new Date(c.lastConnected).toLocaleString()}>connected {ago(c.lastConnected)}</span>}</div></div>
                 <div className="flex items-center gap-1.5 max-[760px]:col-[2/-1] max-[760px]:mt-[10px]">
-                  <button className="btn-ghost btn-icon text-[15px] leading-none" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}><Icon n="more" /></button>
+                  <button className="btn-ghost btn-icon" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}><Icon n="more" /></button>
                   <button className="btn-primary" disabled={connect.isPending} onClick={() => { setMsg(''); open[c.Name] ? nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }) : connect.mutate(c.Name) }}>{connect.isPending && connect.variables === c.Name ? 'Connecting…' : open[c.Name] ? 'Resume' : 'Connect'}</button>
                 </div>
               </div>
@@ -240,7 +241,7 @@ export function Connections() {
         ))}
       </div>
       {rowMenu && <TabMenu x={rowMenu.x} y={rowMenu.y} label={rowMenu.c.Name} onClose={() => setRowMenu(null)} items={rowItems(rowMenu.c, rowMenu.idx)} />}
-      {dlg === 'sort' && <Dialog title="Sort connections by" onClose={() => setDlg('')}><div className="flex flex-col gap-0.5">{SORTS.map((o) => <button key={o.value} autoFocus={o.value === sortBy} className={`menu-item ${o.value === sortBy ? 'btn-on' : ''}`} onClick={() => { setSort(o.value); setDlg('') }}>{o.label}</button>)}</div></Dialog>}
+      {dlg === 'sort' && <Dialog title="Sort connections by" onClose={() => setDlg('')}><div className="flex flex-col gap-0.5">{SORTS.map((o) => <button key={o.value} autoFocus={o.value === sortBy} className={`menu-item ${o.value === sortBy ? 'btn-on' : ''}`} aria-pressed={o.value === sortBy} onClick={() => { setSort(o.value); setDlg('') }}>{o.label}</button>)}</div></Dialog>}
       {dlg === 'settings' && <SettingsDialog onClose={() => setDlg('')} notify={setMsg} />}
       {dlg === 'help' && meta.data && <Help km={meta.data.keymap} onClose={() => setDlg('')} />}
       {dlg === 'recent' && <RecentDialog onClose={() => setDlg('')} onPick={(e) => openRecentFile(e).then(viewFile)} />}
@@ -267,7 +268,16 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
     return () => clearTimeout(t)
   }, [c])
   // returns the connection with the URL applied, or undefined when the URL does not parse
-  const parseUrl = async (text = url): Promise<Connection | undefined> => {
+  // one parse per URL text: Save during a blur parse waits for it, and gets its result until the merged fields have rendered
+  const inflight = useRef<{ text: string; p: Promise<Connection | undefined> } | null>(null)
+  useEffect(() => { inflight.current = null }, [c])
+  const parseUrl = (text = url): Promise<Connection | undefined> => {
+    if (inflight.current?.text === text) return inflight.current.p
+    const p = parseNow(text)
+    inflight.current = { text, p }
+    return p
+  }
+  const parseNow = async (text: string): Promise<Connection | undefined> => {
     if (!dirty.current) return c
     if (!text.trim()) { dirty.current = false; return c }
     try {
@@ -279,7 +289,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         Name: x.Name || p.Name, Tag: p.Tag || x.Tag, Color: p.Color || x.Color })
       setC(merge)
       return merge(c)
-    } catch (e) { setUrlErr(badUrl(e)) }
+    } catch (e) { inflight.current = null; setUrlErr(badUrl(e)) } // a failed parse can be retried
   }
   const pasteUrl = async () => { // the URL box is masked, so a pasted URL comes in through a prompt and replaces it whole
     const u = (await ask('Paste a connection URL'))?.trim(); if (!u) return

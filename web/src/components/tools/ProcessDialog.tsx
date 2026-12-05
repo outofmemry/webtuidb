@@ -44,7 +44,7 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
   const header = (k: string) => { if (k === by) setDesc(!desc); else { setBy(k); setDesc(k === 'elapsed') } }
   const rowsOf = (l: Proc[]) => l.map((p) => [p.id, p.user, p.db, p.state, String(p.elapsedMs), p.query])
   const COLS = ['id', 'user', 'db', 'state', 'elapsed_ms', 'query'].map((name) => ({ name, type: 'text' }))
-  const copyRows = (f: CopyFormat) => { setCopyAs(false); copyText(formatRows(f, COLS, rowsOf(chosen), meta?.config.csv ?? { Delimiter: ',', Quote: '"', LineBreak: '\n', Decimal: '.' }, info.caps.Dialect, 'processes')).then(() => notify(`Copied ${chosen.length} processes as ${f}`), (e) => notify(msg(e))) }
+  const copyRows = (f: CopyFormat) => { setCopyAs(false); copyText(formatRows(f, COLS, rowsOf(chosen), meta?.config.csv ?? { Delimiter: ',', Quote: '"', LineBreak: '\n', Decimal: '.' }, info.caps.Dialect, 'processes')).then(() => notify(`Copied ${sel.size ? '' : 'all '}${chosen.length} processes as ${f}${sel.size ? '' : ' (none ticked)'}`), (e) => notify(msg(e))) }
   const exportPage = () => saveBlob(new Blob([formatRows('CSV with Header', COLS, rowsOf(chosen), meta?.config.csv ?? { Delimiter: ',', Quote: '"', LineBreak: '\n', Decimal: '.' }, info.caps.Dialect) + '\n'], { type: 'text/csv;charset=utf-8' }), 'processes.csv')
   const askKill = async (ids: string[]) => { if (ids.length && await confirm(ids.length === 1 ? `Kill process ${ids[0]}?` : `Kill ${ids.length} processes?`, undefined, 'Kill')) send(ids, true) }
   const killSelected = () => (sel.size ? askKill([...sel]) : notify('Tick the processes to kill first'))

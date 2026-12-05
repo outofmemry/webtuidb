@@ -34,9 +34,17 @@ export function SqlViewer() {
         <button onClick={() => setRecent(true)}>Recent…</button>
         <span className="text-ink-2 text-[12px]">Read only, no connection. Open the file from a workspace to run it.</span>
       </div>
-      <div className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
+      <div role="tablist" aria-label="Open files" className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
         {files.map((x, i) => (
-          <div key={x.name + i} className={`group flex items-center gap-2 pl-3.5 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === current ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => { current = i; bump((n) => n + 1) }}>
+          <div key={x.name + i} role="tab" aria-selected={i === current} tabIndex={i === current ? 0 : -1}
+            onKeyDown={(e) => { // Enter/Space select, arrows move between files, Delete closes
+              const bar = e.currentTarget.parentElement
+              const go = (j: number) => { current = (j + files.length) % files.length; bump((n) => n + 1); setTimeout(() => (bar?.children[current] as HTMLElement | undefined)?.focus()) }
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'ArrowRight') go(i + 1); else if (e.key === 'ArrowLeft') go(i - 1); else if (e.key === 'Enter' || e.key === ' ') go(i); else if (e.key === 'Delete') close(i); else return
+              e.preventDefault()
+            }}
+            className={`group flex items-center gap-2 pl-3.5 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === current ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => { current = i; bump((n) => n + 1) }}>
             {x.name}<button className="btn-ghost" aria-label={`Close ${x.name}`} onClick={(e) => { e.stopPropagation(); close(i) }}><Icon n="x" /></button>
           </div>
         ))}

@@ -191,8 +191,20 @@ func (s *sidebar) handle(msg tea.Msg) tea.Cmd {
 				return nil
 			}
 		}
+		if len(m.dbs) < 2 { // as on the web: nothing to choose
+			return s.w.a.say("Only one database here")
+		}
 		return s.databasePicker(m.dbs)
+	case openTargetMsg:
+		return s.w.openChecked(m)
+	case schemaSetMsg:
+		if m.err != nil {
+			return s.w.a.fail(m.err)
+		}
+		s.schema, s.sel, s.top = m.name, 0, 0
+		return s.load()
 	case dbSwitchedMsg:
+		s.w.switching = false
 		if m.err != nil {
 			return s.w.a.fail(m.err)
 		}
@@ -1078,9 +1090,14 @@ func (s *sidebar) view(th Theme, W, H int, focused bool) string {
 			if r.label != "" {
 				name = r.label
 			}
-			if hex := s.itemColour(r.obj.ObjRef); hex != "" { // "Set colour…" (shared with the diagram)
-				name = lipgloss.NewStyle().Foreground(lipgloss.Color(hex)).Render(name)
+			open, st := " ", lipgloss.NewStyle()
+			if t, ok := s.w.tab().(*tableTab); ok && t.ref == r.obj.ObjRef { // the table the focused tab shows, as the web sidebar marks it
+				open, st = th.Accent.Render("▎"), st.Bold(true)
 			}
+			if hex := s.itemColour(r.obj.ObjRef); hex != "" { // "Set colour…" (shared with the diagram)
+				st = st.Foreground(lipgloss.Color(hex))
+			}
+			name = st.Render(name)
 			arrow := ""
 			if s.w.a.d.Cfg.Sidebar.ShowColumns && r.obj.Kind != db.KindFunction && r.obj.Kind != db.KindProcedure && r.obj.Kind != db.KindSequence && r.obj.Kind != db.KindType {
 				arrow = th.Dim.Render("▸ ")
@@ -1091,7 +1108,7 @@ func (s *sidebar) view(th Theme, W, H int, focused bool) string {
 			if !s.w.a.d.Cfg.Sidebar.LazyLoad && r.obj.Schema != "" && s.w.caps.Schemas {
 				name += th.Dim.Render(" " + r.obj.Schema)
 			}
-			line = fit(" "+strings.Repeat("  ", r.depth)+mark+arrow+objStyle(th, r.obj.Kind).Render(objIcon(r.obj.Kind))+" "+name+detail, W)
+			line = fit(open+strings.Repeat("  ", r.depth)+mark+arrow+objStyle(th, r.obj.Kind).Render(objIcon(r.obj.Kind))+" "+name+detail, W)
 		case sbColumn:
 			line = fit("     "+th.Dim.Render("· ")+r.label+th.Dim.Render("  "+r.text), W)
 		case sbFolder:

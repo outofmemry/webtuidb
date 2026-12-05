@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ResultCol, Val } from '../../utils/api'
 import { prettyJson, show } from './Grid'
 import { Icon } from '../shell/Icon'
+import { Splitter } from '../shell/Splitter'
 
 type Props = {
   columns: ResultCol[]
@@ -29,13 +30,15 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const [draft, setDraft] = useState('')
   const follow = columns[cursorCol]?.name
   const hitRef = useRef<HTMLDivElement | null>(null)
+  const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
   const begin = (name: string, val: string | null) => { if (!editable) return; setEditing(name); setDraft(val ?? '') }
   const commit = (name: string, val: string | null) => { setEditing(null); if (draft !== (val ?? '')) onSet(name, draft) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
-    <div className="w-[340px] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
-      <div className="toolbar bg-canvas"><strong className="flex-1 min-w-0 font-medium">Row details</strong><button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
+    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
+      <Splitter pane="dr" edge="left" label="Resize the side panel" />
+      <div className="toolbar bg-canvas"><strong className="flex-1 min-w-[7em] truncate font-medium">Row details</strong><button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <input className="mx-2.5 mt-2 mb-1 bg-panel border-transparent" aria-label="Search for field" placeholder="Search for field…" value={fieldQ} onChange={(e) => onFieldQ(e.target.value)} />
       {rows > 1 && editable && <div className="mx-2.5 mb-1 text-[12px] text-ink-2" role="status">{rows} rows selected: an edit changes this field in all of them.</div>}
       <div className="overflow-auto flex-1">
@@ -51,9 +54,15 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                 {editable && <button className="btn-ghost px-1" aria-label={`Open ${c.name} in the editor`} title="Open in the editor" onClick={(e) => { e.stopPropagation(); setEditing(null); onOpen(c.name) }}>⤢</button>}</div>
               {open ? (
                 <div onClick={(e) => e.stopPropagation()}>
-                  <textarea autoFocus className="w-full bg-canvas font-mono text-[12px] min-h-[3.5em] max-h-[40vh] resize-y" aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+                  {/* JSON keeps the colours it is shown in while it is edited: the textarea's text is transparent over a coloured
+                      copy with the same font, padding, wrapping and scroll position (half-typed JSON is coloured token by token) */}
+                  <div className="relative bg-canvas rounded-[2px]">
+                  {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-[12px] whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
+                  <textarea autoFocus className={`relative block w-full font-mono text-[12px] min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+                    onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop }}
                     onBlur={() => commit(c.name, val)}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(val ?? ''); setEditing(null) } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(c.name, val) } }} />
+                  </div>
                   <div className="flex flex-wrap gap-1 mt-1" onMouseDown={(e) => e.preventDefault()}>
                     <button onClick={() => quick(c.name, { $: 'empty' })}>EMPTY</button>
                     <button onClick={() => quick(c.name, { $: 'null' })}>NULL</button>

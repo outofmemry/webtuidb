@@ -68,7 +68,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
   return (
     <Dialog title="Users" onClose={onClose}>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
-      {q.error && <div className="text-del">{q.error.message}</div>}
+      {q.error && <div role="alert" className="text-del">{q.error.message}</div>}
       {q.data && !q.data.supported && <div className="text-ink-2">User management is not supported by {info.driver}.</div>}
       {q.data?.supported && (
         <>
@@ -109,13 +109,13 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
                 {lims.map(([k, label], i) => <Fragment key={k}><label className="text-ink-2" htmlFor={`lim-${k}`}>{label}</label><input id={`lim-${k}`} autoFocus={i === 0} type="number" min={pg ? -1 : 0} inputMode="numeric" className="w-32" value={limits[k] ?? '0'} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} /></Fragment>)}
                 <span /><span className="text-ink-3 text-[12px]">{lims.map(([k, label]) => `${label}: ${limitHint(k, pg)}`).join('. ')}.</span>
               </div>}
-              {err && <div className="text-del">{err}</div>}
-              <div className={ACTIONS}><button onClick={() => setForm(null)}>Cancel</button><button className="btn-primary" onClick={submit}>Preview</button></div>
+              {err && <div role="alert" className="text-del">{err}</div>}
+              <div className={ACTIONS}><button onClick={() => setForm(null)}>Cancel</button><button className="btn-primary" disabled={form.kind === 'create' && !name.trim()} title={form.kind === 'create' && !name.trim() ? 'Type a name first' : undefined} onClick={submit}>Preview</button></div>
             </div>
           )}
         </>
       )}
-      {!form && err && <div className="text-del mt-2">{err}</div>}
+      {!form && err && <div role="alert" className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button className="btn-primary" onClick={onClose}>Close</button></div>
     </Dialog>
   )

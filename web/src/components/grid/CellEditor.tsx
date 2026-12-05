@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Val, saveBlob } from '../../utils/api'
 import { Dialog, ask } from '../shell/Dialogs'
-import { Select } from '../shell/Select'
 import { Tree } from './Tree'
 import { colour } from './JsonView'
 import { base64Of, openInWindow, sniff } from '../../utils/binary'
@@ -19,11 +18,10 @@ const pretty = (t: string) => {
 const isBin = (v: string | null) => v !== null && /^\\x([0-9a-f]{2})*$/i.test(v)
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ')
 const bytesOf = (hex: string) => { const h = hex.replace(/\s+/g, ''); return /^([0-9a-f]{2})*$/i.test(h) ? Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16)) : null }
-const ENCODINGS = ['utf-8', 'iso-8859-1', 'windows-1252', 'utf-16le', 'utf-16be', 'shift_jis', 'euc-kr', 'gb18030', 'big5']
 
 // CellEditor is the popover for one cell: long text and JSON documents do not fit in a grid cell.
 // Ctrl/Cmd+Enter saves, Esc cancels. JSON opens pretty-printed; saving unchanged text is a no-op.
-// Text / Hex switches the view (hex is editable); "View using encoding" decodes the same bytes with another charset.
+// Text / Hex switches the view (hex is editable); binary bytes show as UTF-8 text, read-only.
 // move: the Tab key saved the cell and wants the editor on the next (1) or previous (-1) cell
 export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, decodeSpatial = true }: { col: string; value: string | null; readOnly?: boolean; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }) {
   const [imgBad, setImgBad] = useState(false) // the bytes look like an image (magic number) but the browser cannot decode them
@@ -45,13 +43,12 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     return () => URL.revokeObjectURL(u)
   }, [media]) // eslint-disable-line react-hooks/exhaustive-deps
   const openPdf = () => { const u = URL.createObjectURL(new Blob([orig as BlobPart], { type: 'application/pdf' })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60_000) }
-  const isJson = !bin && /^\s*[{[]/.test(text) && (() => { try { JSON.parse(text); return true } catch { return false } })()
-  const [enc, setEnc] = useState('utf-8')
+  const isJson = !bin && jsonLike // the toolbar is decided on open too: its buttons must not come and go under the pointer while JSON is typed
   const [hex, setHex] = useState(hexOf(orig))
   const hexBytes = bytesOf(hex)
   const badHex = mode === 'hex' && !hexBytes
   const hexDirty = hex !== hexOf(orig) || forceBin
-  const decoded = (b: Uint8Array) => { try { return new TextDecoder(enc).decode(b) } catch { return '' } }
+  const decoded = (b: Uint8Array) => new TextDecoder().decode(b) // invalid sequences become U+FFFD
   const minify = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
   const save = (move?: 1 | -1) => {
     if (mode === 'hex') {
@@ -61,15 +58,15 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     }
     onDone(text === start ? undefined : text, move)
   }
-  const preview = enc !== 'utf-8' || origBin // a decoded view of bytes: read-only
-  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(origBin ? orig : new TextEncoder().encode(text)) : text
-  const coloured = mode === 'text' && jsonLike && enc === 'utf-8' && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
+  const preview = origBin // a decoded view of bytes: read-only
+  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(orig) : text
+  const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
   const toHex = (b: Uint8Array) => hexOf(b)
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
     if (!f) return
     const b = new Uint8Array(await f.arrayBuffer())
-    try { setText(new TextDecoder('utf-8', { fatal: true }).decode(b)); setMode('text'); setEnc('utf-8'); setForceBin(false) } catch {
+    try { setText(new TextDecoder('utf-8', { fatal: true }).decode(b)); setMode('text'); setForceBin(false) } catch {
       if (b.length > 8 << 20) return
       setForceBin(true); setHex(toHex(b)); setMode('hex')
     }
@@ -96,7 +93,6 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
         {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
           <button onClick={() => setText(pretty(text))}>Pretty</button><button onClick={() => setText(minify(text))}>Minify</button></div>}
-        {mode === 'text' && <><span className="text-ink-2">View using encoding</span><Select aria-label="Encoding" value={enc} onChange={setEnc} options={ENCODINGS} /></>}
       </div>
       {mode === 'tree'
         ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule px-3 py-2.5 text-[12.5px]"><Tree docs={[text]} /></div>
@@ -116,7 +112,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
                 // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
-                else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
+                else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView && !badHex) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
               }} />
             </div>}
       {badHex && <div role="alert" className="text-del">Hex needs pairs of 0-9 a-f.</div>}
