@@ -38,6 +38,16 @@ func InstalledThemes() []string {
 	return out
 }
 
+// PreviewTheme is cur with the theme named name in its place, for the settings' live preview: [theme.colors]
+// overrides stay, and an installed theme's file is found as Load would find it.
+func PreviewTheme(cur Theme, name string) Theme {
+	t := Theme{Name: name, Colors: cur.Colors}
+	if !slices.Contains(ThemeNames, name) {
+		t.File = themeFile(name)
+	}
+	return t
+}
+
 // useInstalledTheme points Theme.File at the installed theme named by Theme.Name (when File is not set), so both
 // UIs load its [theme.colors] over their dark palette without knowing about the themes folder.
 func (c *Config) useInstalledTheme() {

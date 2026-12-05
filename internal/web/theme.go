@@ -1,7 +1,10 @@
 package web
 
 import (
+	"os"
 	"strings"
+	"sync"
+	"time"
 	"webtuidb/internal/config"
 
 	"github.com/BurntSushi/toml"
@@ -18,11 +21,22 @@ var webPalettes = map[string]map[string]string{
 }
 
 // webTheme resolves config.Theme for the browser: Name is dark | light | auto (what data-theme and
-// prefers-color-scheme understand), Colors the named palette, then the theme file, then [theme.colors].
+// prefers-color-scheme understand), Colors the named palette (a Ghostty theme's in full, the same as the terminal's),
+// then the theme file, then [theme.colors].
 func webTheme(t config.Theme) map[string]any {
 	name, colors := t.Name, map[string]string{}
 	for k, v := range webPalettes[name] {
 		colors[k] = v
+	}
+	if g, dark, ok := config.GhosttyPalette(name); ok && webPalettes[name] == nil {
+		colors = g
+		// the page's own surfaces, which the built-in palettes leave to the stylesheet
+		colors["canvas"], colors["panel"], colors["rule"], colors["faint"] = g["sidebar_bg"], g["window_bg"], config.Blend(g["window_bg"], g["fg"], 0.12), g["comment"]
+		colors["syn_fn"], colors["syn_type"] = g["color.cyan"], g["color.amber"] // the editor's function and type names
+		// the terminal fills the active tab with the accent; the page marks it with the accent underline instead, so
+		// the tab's text keeps the page's text colour and contrast ([theme.colors] tab_active_bg still sets it)
+		delete(colors, "tab_active_bg")
+		name = map[bool]string{true: "dark", false: "light"}[dark]
 	}
 	if strings.HasSuffix(name, "-light") || name == "light" {
 		name = "light"
@@ -30,20 +44,48 @@ func webTheme(t config.Theme) map[string]any {
 		name = "dark"
 	}
 	if t.File != "" {
-		var f struct {
-			Colors map[string]string
-			Theme  struct{ Colors map[string]string }
-		}
-		if _, err := toml.DecodeFile(expandDir(t.File), &f); err == nil { // an unreadable file leaves the palette as is
-			for _, m := range []map[string]string{f.Colors, f.Theme.Colors} {
-				for k, v := range m {
-					colors[k] = v
-				}
-			}
+		for k, v := range themeFileColors(expandDir(t.File)) { // an unreadable file leaves the palette as is
+			colors[k] = v
 		}
 	}
 	for k, v := range t.Colors {
 		colors[k] = v
 	}
 	return map[string]any{"Name": name, "Colors": colors}
+}
+
+// themeFileCache keeps the last [theme] file's colours by path and mtime: /api/meta is called often, the file rarely changes.
+var themeFileCache struct {
+	sync.Mutex
+	path   string
+	mod    time.Time
+	colors map[string]string
+}
+
+func themeFileColors(path string) map[string]string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	c := &themeFileCache
+	c.Lock()
+	defer c.Unlock()
+	if c.path == path && c.mod.Equal(st.ModTime()) {
+		return c.colors
+	}
+	var f struct {
+		Colors map[string]string
+		Theme  struct{ Colors map[string]string }
+	}
+	if _, err := toml.DecodeFile(path, &f); err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, m := range []map[string]string{f.Colors, f.Theme.Colors} {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	c.path, c.mod, c.colors = path, st.ModTime(), out
+	return out
 }

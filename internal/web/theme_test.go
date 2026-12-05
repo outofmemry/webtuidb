@@ -19,3 +19,20 @@ func TestWebThemeResolvesNamesAndFile(t *testing.T) {
 		t.Fatal("auto must pass through to prefers-color-scheme")
 	}
 }
+
+// A Ghostty theme reaches the browser in full, with the colours the terminal uses, and light ones as light.
+func TestWebThemeGhostty(t *testing.T) {
+	for name, want := range map[string]string{"Catppuccin Mocha": "dark", "Catppuccin Latte": "light"} {
+		got := webTheme(config.Theme{Name: name})
+		g, _, _ := config.GhosttyPalette(name)
+		c := got["Colors"].(map[string]string)
+		if got["Name"] != want || c["canvas"] == "" || c["panel"] != g["window_bg"] {
+			t.Fatalf("%s: %v", name, got)
+		}
+		for k, v := range g {
+			if k != "tab_active_bg" && c[k] != v { // the page marks the active tab with an underline instead
+				t.Errorf("%s: %s = %s, the terminal uses %s", name, k, c[k], v)
+			}
+		}
+	}
+}

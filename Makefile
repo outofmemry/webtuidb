@@ -31,3 +31,8 @@ docs:
 docs-serve:
 	hugo server -s docs --disableFastRender
 .PHONY: docs docs-serve
+# Ghostty's themes into internal/config/ghostty-themes.tsv. DIR is the ghostty folder of ghostty-themes.tgz from
+# https://github.com/mbadolato/iTerm2-Color-Schemes/releases (MIT; the licence is internal/config/ghostty-themes.LICENSE).
+ghostty-themes:
+	go run ./internal/config/ghosttygen "$(DIR)" > internal/config/ghostty-themes.tsv
+.PHONY: ghostty-themes

@@ -68,7 +68,7 @@ func Schema(c Config) []Field {
 					f.Type, f.Enum = "enum", e
 				}
 				if key == "theme.name" {
-					f.Type, f.Enum = "enum", append(append([]string{}, ThemeNames...), InstalledThemes()...)
+					f.Type, f.Enum = "enum", AllThemes()
 				}
 				out = append(out, f)
 			}

@@ -68,3 +68,17 @@ func TestM5Ansi16Fallback(t *testing.T) {
 		t.Fatal("truecolor must keep the palette")
 	}
 }
+
+// A Ghostty theme colours the terminal UI with the shared Ghostty palette, text colour included.
+func TestGhosttyThemePalette(t *testing.T) {
+	g, _, _ := config.GhosttyPalette("Catppuccin Latte")
+	p := palette(config.Theme{Name: "Catppuccin Latte"})
+	for k, v := range g {
+		if p[k] != v {
+			t.Errorf("%s = %s, want %s", k, p[k], v)
+		}
+	}
+	if p["driver.postgres"] != lightPalette["driver.postgres"] {
+		t.Error("keys a Ghostty theme does not set come from the light palette")
+	}
+}

@@ -40,7 +40,7 @@ type Theme struct {
 }
 
 var darkPalette = map[string]string{
-	"dim": "#7f8796", "accent": "#7aa2f7", "error": "#f7768e", "ok": "#9ece6a", "warn": "#e0af68",
+	"fg": "#c0caf5", "dim": "#7f8796", "accent": "#7aa2f7", "error": "#f7768e", "ok": "#9ece6a", "warn": "#e0af68",
 	"border": "#3b4261", "header_bg": "#292e42", "selection": "#364a82", "sel_cell": "#7aa2f7", "sel_cell_fg": "#1a1b26",
 	"modified_row": "#3d3a1f", "new_row": "#1f3d2a", "deleted_row": "#4a2430", "alt_row": "#1f2335",
 	"keyword": "#bb9af7", "string": "#9ece6a", "comment": "#565f89", "number": "#ff9e64",
@@ -55,7 +55,7 @@ var darkPalette = map[string]string{
 }
 
 var lightPalette = map[string]string{
-	"dim": "#6c7086", "accent": "#2e5cb8", "error": "#c4264a", "ok": "#3a7d0a", "warn": "#a8680a",
+	"fg": "#2c3250", "dim": "#6c7086", "accent": "#2e5cb8", "error": "#c4264a", "ok": "#3a7d0a", "warn": "#a8680a",
 	"border": "#b8bdd1", "header_bg": "#dfe3f0", "selection": "#c8d3f5", "sel_cell": "#2e5cb8", "sel_cell_fg": "#ffffff",
 	"modified_row": "#fff3c4", "new_row": "#d8f2e0", "deleted_row": "#f9d6dd", "alt_row": "#f1f3fa",
 	"keyword": "#7b3fc4", "string": "#3a7d0a", "comment": "#8a8fa8", "number": "#b25000",
@@ -112,6 +112,9 @@ var derivedKeys = map[string]string{
 }
 
 func init() {
+	for _, p := range config.ColorPresets { // a connection or tag coloured with a preset takes the theme's colour of that name
+		darkPalette["color."+p[0]], lightPalette["color."+p[0]] = p[1], p[1]
+	}
 	// the named themes inherit dark / light, so their surfaces are derived from their own colors:
 	// the page is the alt-row tone pushed toward the extreme, the sidebar is the alt-row tone.
 	for name, p := range namedPalettes {
@@ -165,6 +168,9 @@ func palette(t config.Theme) map[string]string {
 		base = lightPalette
 	default:
 		base = darkPalette
+		if g, dark, ok := config.GhosttyPalette(t.Name); ok { // Ghostty names are matched as spelled, "Catppuccin Mocha"
+			base = variant(map[bool]map[string]string{true: darkPalette, false: lightPalette}[dark], g)
+		}
 	}
 	pal := variant(base, nil)
 	over := map[string]string{}
@@ -200,7 +206,7 @@ func colorsError(colors map[string]string) string {
 	var bad []string
 	for k, v := range colors {
 		_, known := darkPalette[k]
-		if !known && !strings.HasPrefix(k, "tag.") && !strings.HasPrefix(k, "driver.") {
+		if !known && !strings.HasPrefix(k, "tag.") && !strings.HasPrefix(k, "driver.") && !strings.HasPrefix(k, "color.") {
 			bad = append(bad, fmt.Sprintf("%s is not a theme color", k))
 			continue
 		}
@@ -283,17 +289,7 @@ func (t Theme) LogoStyle(i, n int) lipgloss.Style {
 }
 
 // blend mixes two #rrggbb colors; anything else (a named color override) returns a unchanged.
-func blend(a, b string, f float64) string {
-	var ar, ag, ab, br, bg, bb int
-	if _, err := fmt.Sscanf(a, "#%02x%02x%02x", &ar, &ag, &ab); err != nil {
-		return a
-	}
-	if _, err := fmt.Sscanf(b, "#%02x%02x%02x", &br, &bg, &bb); err != nil {
-		return a
-	}
-	mix := func(x, y int) int { return x + int(float64(y-x)*f) }
-	return fmt.Sprintf("#%02x%02x%02x", mix(ar, br), mix(ag, bg), mix(ab, bb))
-}
+var blend = config.Blend
 
 // DriverStyle colors a driver name (postgres blue, mysql orange, ...).
 func (t Theme) DriverStyle(driver string) lipgloss.Style {
@@ -321,7 +317,12 @@ func (t Theme) TagStyle(tag, color string) lipgloss.Style {
 	if c == "" {
 		c = t.pal["dim"]
 	}
-	return lipgloss.NewStyle().Background(lipgloss.Color(c)).Foreground(lipgloss.Color("#1a1b26")).Bold(true)
+	c = config.ThemedColor(t.pal, c)
+	fg := "#1a1b26" // dark text on a light tag colour, light text on a dark one (a light theme's colours are darker)
+	if r, g, b, ok := hexRGB(c); ok && 0.2126*r+0.7152*g+0.0722*b < 0.5*255 {
+		fg = "#ffffff"
+	}
+	return lipgloss.NewStyle().Background(lipgloss.Color(c)).Foreground(lipgloss.Color(fg)).Bold(true)
 }
 
 // limitedColors: the terminal has no truecolor or 256-color support, so #rrggbb would be guessed badly.
@@ -364,4 +365,13 @@ func ansi16(pal map[string]string) map[string]string {
 		out[k] = strconv.Itoa(best)
 	}
 	return out
+}
+
+// hexRGB reads #rrggbb.
+func hexRGB(c string) (r, g, b float64, ok bool) {
+	var x, y, z int
+	if _, err := fmt.Sscanf(c, "#%02x%02x%02x", &x, &y, &z); err != nil || len(c) != 7 {
+		return 0, 0, 0, false
+	}
+	return float64(x), float64(y), float64(z), true
 }

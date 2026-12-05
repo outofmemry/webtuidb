@@ -44,6 +44,8 @@ docker build -t webtuidb . && docker run -p 127.0.0.1:7788:7788 -e WEBTUIDB_PASS
   --user $(id -u) -v ~/.config/webtuidb:/home/nonroot/.config/webtuidb webtuidb
 ```
 
+**Updates.** Each time webtuidb starts it checks for a newer release in the background, installs it, and uses it from the next start. Homebrew installs are left to `brew upgrade`. Turn it off with `[general] auto_update = false`.
+
 ## Run it
 
 ```bash
@@ -63,6 +65,7 @@ Every action is **prefix, then a key**. The default prefix is `Ctrl+d`; press `C
 - **The terminal and the browser stay in step.** Both UIs have the same actions, menus, key bindings and settings, and CI checks that they match.
 - **Keys you can rebind.** The prefix and every prefixed action can be changed in `~/.config/webtuidb/config.toml`, the way tmux bindings are.
 - **Tools beyond the grid.** A SQL editor with charts and EXPLAIN, a structure editor, an ER diagram, schema and data diff, import, export, backup and restore, a process list, metrics boards, an AI assistant and plugins.
+- **Every Ghostty theme.** All 1,200+ of Ghostty's themes, in both UIs: set `[theme] name = "Catppuccin Mocha"`, or pick one in settings.
 - **For your agent.** `webtuidb --mcp` lets Claude Code, Codex, Cursor or VS Code work with your connections, and each connection's safe mode still applies. `webtuidb -mcp-config claude-code` prints the entry for your client.
 
 The full guide is at [outofmemry.github.io/webtuidb](https://outofmemry.github.io/webtuidb/docs/).
@@ -102,6 +105,9 @@ The browser app uses [TanStack](https://tanstack.com) Router, Query, Table and V
 
 ### TablePlus
 The workflow takes its lead from [TablePlus](https://tableplus.com): pending changes you commit on purpose, and safe modes that ask before anything runs.
+
+### Ghostty themes
+The themes are the ones [Ghostty](https://ghostty.org) ships, from [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) (MIT).
 
 ### Tokyo Night, Simple Icons and Hextra
 The colours come from the [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme) palette. The engine logos are from [Simple Icons](https://simpleicons.org), and the docs run on [Hugo](https://gohugo.io) with the [Hextra](https://github.com/imfing/hextra) theme.
